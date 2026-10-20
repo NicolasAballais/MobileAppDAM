@@ -29,15 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-
-// Pantalla utilizada tanto para crear como para editar solicitudes.
-//
-// La pantalla NO contiene las reglas de validación
-// ni guarda directamente en Room.
-//
-// Solamente:
-// - Muestra el estado entregado por el ViewModel.
-// - Envía al ViewModel las acciones del usuario.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SolicitudFormScreen(
@@ -45,38 +36,12 @@ fun SolicitudFormScreen(
     onVolver: () -> Unit,
     onGuardadoExitoso: () -> Unit
 ) {
-
-
-    // Observa el estado actual del formulario.
-    //
-    // Cuando el ViewModel modifica UiState,
-    // Compose actualiza automáticamente la interfaz.
     val state by viewModel.uiState.collectAsState()
+    var categoriasAbiertas by remember { mutableStateOf(false) }
 
-
-    // Controla solamente la apertura visual
-    // del selector de categorías.
-    //
-    // No corresponde a lógica de negocio,
-    // por eso puede mantenerse con remember.
-    var categoriasAbiertas by remember {
-        mutableStateOf(false)
-    }
-
-
-    // Cuando el ViewModel informa que el guardado
-    // terminó correctamente, se vuelve a la lista.
-    LaunchedEffect(
-        state.guardadoExitosamente
-    ) {
-
+    LaunchedEffect(state.guardadoExitosamente) {
         if (state.guardadoExitosamente) {
-
-            // Limpia el evento para evitar que
-            // vuelva a ejecutarse posteriormente.
             viewModel.onGuardadoConsumido()
-
-            // Solicita regresar a la lista.
             onGuardadoExitoso()
         }
     }
@@ -84,291 +49,105 @@ fun SolicitudFormScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                // El título cambia según si
-                // estamos creando o editando.
                 title = {
-
-                    Text(
-                        text =
-                            if (state.id == 0) {
-
-                                "Nueva solicitud"
-
-                            } else {
-
-                                "Editar solicitud"
-                            }
-                    )
+                    Text(if (state.id == 0) "Nueva solicitud" else "Editar solicitud")
                 },
-
-
                 navigationIcon = {
-                    // Permite regresar a la lista
-                    // sin guardar los cambios.
-                    TextButton(
-                        onClick = onVolver
-                    ) {
-
-                        Text(
-                            text = "Volver"
-                        )
-                    }
+                    TextButton(onClick = onVolver) { Text("Volver") }
                 }
             )
+        },
+        bottomBar = {
+            Button(
+                onClick = viewModel::guardarSolicitud,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                enabled = !state.guardando
+            ) {
+                if (state.guardando) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator()
+                        Text("Guardando...")
+                    }
+                } else {
+                    Text(if (state.id == 0) "Guardar solicitud" else "Guardar cambios")
+                }
+            }
         }
-
     ) { innerPadding ->
-        // El formulario puede desplazarse verticalmente
-        // cuando no cabe completo en la pantalla.
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(16.dp)
-                .verticalScroll(
-                    rememberScrollState()
-                ),
-
-            verticalArrangement =
-                Arrangement.spacedBy(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-
-            // =========================================================
-            // TÍTULO
-            // =========================================================
             OutlinedTextField(
                 value = state.titulo,
-                // Cada modificación se envía al ViewModel.
-                onValueChange =
-                    viewModel::onTituloChange,
-                modifier =
-                    Modifier.fillMaxWidth(),
-                label = {
-                    Text(text = "Título")
-                },
-
-                // La pantalla no decide si existe error.
-                // Solamente muestra el valor entregado por UiState.
-                isError =
-                    state.tituloError != null,
-                supportingText = {
-                    state.tituloError?.let { error ->
-                        Text(
-                            text = error
-                        )
-                    }
-                },
-
+                onValueChange = viewModel::onTituloChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Título") },
+                isError = state.tituloError != null,
+                supportingText = { state.tituloError?.let { Text(it) } },
                 singleLine = true
             )
 
-            // =========================================================
-            // DESCRIPCIÓN
-            // =========================================================
             OutlinedTextField(
                 value = state.descripcion,
-                onValueChange =
-                    viewModel::onDescripcionChange,
-                modifier =
-                    Modifier.fillMaxWidth(),
-                label = {
-                    Text(
-                        text = "Descripción"
-                    )
-                },
-
-                isError =
-                    state.descripcionError != null,
-                supportingText = {
-                    state.descripcionError?.let { error ->
-                        Text(
-                            text = error
-                        )
-                    }
-                },
+                onValueChange = viewModel::onDescripcionChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Descripción") },
+                isError = state.descripcionError != null,
+                supportingText = { state.descripcionError?.let { Text(it) } },
                 minLines = 3
             )
 
-            // =========================================================
-            // CATEGORÍA
-            // =========================================================
-            // Componente Material 3 diseñado específicamente
-            // para campos con opciones desplegables.
             ExposedDropdownMenuBox(
-
                 expanded = categoriasAbiertas,
-
-                onExpandedChange = {
-
-                    categoriasAbiertas =
-                        !categoriasAbiertas
-                }
-
+                onExpandedChange = { categoriasAbiertas = !categoriasAbiertas }
             ) {
-
-                // Campo visible del selector.
-                //
-                // Es readOnly porque el usuario
-                // no puede escribir una categoría cualquiera.
                 OutlinedTextField(
-
                     value = state.categoria,
-
                     onValueChange = {},
-
                     modifier = Modifier
                         .menuAnchor()
                         .fillMaxWidth(),
-
-                    label = {
-
-                        Text(
-                            text = "Categoría"
-                        )
-                    },
-
+                    label = { Text("Categoría") },
                     readOnly = true,
-
-                    // Flecha visual que indica
-                    // que existe un menú desplegable.
                     trailingIcon = {
-                        ExposedDropdownMenuDefaults
-                            .TrailingIcon(
-                                expanded =
-                                    categoriasAbiertas
-                            )
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoriasAbiertas)
                     },
-
-                    isError =
-                        state.categoriaError != null,
-                    supportingText = {
-                        state.categoriaError?.let { error ->
-                            Text(
-                                text = error
-                            )
-                        }
-                    },
-
+                    isError = state.categoriaError != null,
+                    supportingText = { state.categoriaError?.let { Text(it) } },
                     singleLine = true
                 )
-
-                // Menú que contiene el catálogo completo.
                 ExposedDropdownMenu(
                     expanded = categoriasAbiertas,
-                    onDismissRequest = {
-                        categoriasAbiertas = false
-                    }
-
+                    onDismissRequest = { categoriasAbiertas = false }
                 ) {
-
-                    // Recorre todos los valores
-                    // definidos en CategoriaSolicitud.
-                    CategoriaSolicitud.entries
-                        .forEach { categoria ->
-
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text =
-                                            categoria.nombre
-                                    )
-                                },
-
-                                onClick = {
-                                    // Envía al ViewModel
-                                    // la categoría elegida.
-                                    viewModel
-                                        .onCategoriaChange(
-                                            categoria.nombre
-                                        )
-
-                                    // Cierra el menú.
-                                    categoriasAbiertas = false
-                                }
-                            )
-                        }
+                    CategoriaSolicitud.entries.forEach { categoria ->
+                        DropdownMenuItem(
+                            text = { Text(categoria.nombre) },
+                            onClick = {
+                                viewModel.onCategoriaChange(categoria.nombre)
+                                categoriasAbiertas = false
+                            }
+                        )
+                    }
                 }
             }
-
-            // =========================================================
-            // SERVICIO RELACIONADO
-            // =========================================================
 
             OutlinedTextField(
                 value = state.servicio,
-                onValueChange =
-                    viewModel::onServicioChange,
-                modifier =
-                    Modifier.fillMaxWidth(),
-                label = {
-                    Text(
-                        text =
-                            "Servicio relacionado"
-                    )
-                },
-
-                isError =
-                    state.servicioError != null,
-                supportingText = {
-                    state.servicioError?.let { error ->
-                        Text(
-                            text = error
-                        )
-                    }
-                },
-
+                onValueChange = viewModel::onServicioChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Servicio relacionado") },
+                isError = state.servicioError != null,
+                supportingText = { state.servicioError?.let { Text(it) } },
                 singleLine = true
             )
-
-            // =========================================================
-            // GUARDAR
-            // =========================================================
-
-            Button(
-                // La pantalla no realiza validaciones.
-                //
-                // Toda la validación y persistencia
-                // se ejecuta desde el ViewModel.
-                onClick = {
-
-                    viewModel.guardarSolicitud()
-                },
-                modifier =
-                    Modifier.fillMaxWidth(),
-                enabled =
-                    !state.guardando
-            ) {
-
-
-                if (state.guardando) {
-                    // Retroalimentación visual
-                    // durante el guardado.
-                    Row(
-                        horizontalArrangement =
-                            Arrangement.spacedBy(8.dp)
-                    ) {
-                        CircularProgressIndicator()
-                        Text(
-                            text =
-                                "Guardando..."
-                        )
-                    }
-                } else {
-                    // Cambia el texto según
-                    // creación o edición.
-                    Text(
-                        text =
-                            if (state.id == 0) {
-
-                                "Guardar solicitud"
-
-                            } else {
-
-                                "Guardar cambios"
-                            }
-                    )
-                }
-            }
         }
     }
 }

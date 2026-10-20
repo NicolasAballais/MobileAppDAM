@@ -7,11 +7,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
@@ -35,11 +36,21 @@ fun ListaQrScreen(
             TopAppBar(
                 title = { Text("Códigos QR") },
                 navigationIcon = {
-                    TextButton(onClick = onVolver) {
-                        Text("Volver")
+                    IconButton(onClick = onVolver) {
+                        Text("←", style = MaterialTheme.typography.titleLarge)
                     }
                 }
             )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = {
+                    viewModel.nuevoQr()
+                    onNuevoQr()
+                }
+            ) {
+                Text("+")
+            }
         }
     ) { innerPadding ->
         Column(
@@ -49,15 +60,19 @@ fun ListaQrScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Button(
-                onClick = onNuevoQr,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Nuevo QR")
-            }
-
             if (qrs.isEmpty()) {
-                Text("Todavía no hay códigos QR.")
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text("Todavía no hay códigos QR.", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Presiona + para crear el primero.",
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(qrs, key = { it.id }) { qr ->

@@ -67,12 +67,6 @@ class SolicitudViewModel(
         }
     }
 
-    fun onEvidenciaChange(uri: String?) {
-        _uiState.update {
-            it.copy(evidenciaUri = uri)
-        }
-    }
-
     fun validarFormulario(): Boolean {
 
         val state = _uiState.value
@@ -146,7 +140,6 @@ class SolicitudViewModel(
                     descripcion = state.descripcion,
                     categoria = state.categoria,
                     servicio = state.servicio,
-                    evidenciaUri = state.evidenciaUri,
                     estado = "Recibida",
                     fechaCreacion = System.currentTimeMillis()
                 )
@@ -165,8 +158,7 @@ class SolicitudViewModel(
                         titulo = state.titulo,
                         descripcion = state.descripcion,
                         categoria = state.categoria,
-                        servicio = state.servicio,
-                        evidenciaUri = state.evidenciaUri
+                        servicio = state.servicio
                     )
 
                     repository.actualizar(solicitudActualizada)
@@ -197,7 +189,6 @@ class SolicitudViewModel(
                     descripcion = it.descripcion,
                     categoria = it.categoria,
                     servicio = it.servicio,
-                    evidenciaUri = it.evidenciaUri,
                     estado = it.estado
                 )
             }

@@ -21,6 +21,7 @@ import androidx.compose.material3.TextButton
 @Composable
 fun MenuScreen(
     onSolicitudes: () -> Unit,
+    onQrs:()-> Unit,
     onCerrarSesion: () -> Unit
 ) {
 
@@ -49,6 +50,18 @@ fun MenuScreen(
 
             Text(
                 text = "Gestionar solicitudes"
+            )
+        }
+        //Qrs
+        Button(
+            onClick = onQrs,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 24.dp)
+        ) {
+
+            Text(
+                text = "Gestionar Qrs"
             )
         }
 

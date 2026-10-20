@@ -321,20 +321,6 @@ fun SolicitudFormScreen(
             )
 
             // =========================================================
-            // EVIDENCIA
-            // =========================================================
-            // Esta sección será reemplazada posteriormente
-            // por la integración real con la cámara.
-            Text(
-                text =
-                    if (state.evidenciaUri == null) {
-                        "Sin evidencia fotográfica"
-                    } else {
-                        "Evidencia fotográfica asociada"
-                    }
-            )
-
-            // =========================================================
             // GUARDAR
             // =========================================================
 

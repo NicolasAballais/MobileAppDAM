@@ -24,10 +24,6 @@ data class SolicitudUiState(
     val categoria: String = "",
     val servicio: String = "",
 
-    // Guarda la referencia de la evidencia fotográfica asociada.
-    // Puede ser null cuando todavía no se ha adjuntado ninguna evidencia.
-    val evidenciaUri: String? = null,
-
     // Toda solicitud nueva comienza en estado "Recibida", según los requisitos del caso.
     val estado: String = "Recibida",
 

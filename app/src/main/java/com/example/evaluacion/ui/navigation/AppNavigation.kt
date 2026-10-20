@@ -18,6 +18,11 @@ import com.example.evaluacion.ui.solicitud.ListaSolicitudesScreen
 import com.example.evaluacion.ui.solicitud.SolicitudFormScreen
 import com.example.evaluacion.ui.solicitud.SolicitudViewModel
 import com.example.evaluacion.ui.solicitud.SolicitudViewModelFactory
+import com.example.evaluacion.data.repository.QrRepository
+import com.example.evaluacion.ui.qr.ListaQrScreen
+import com.example.evaluacion.ui.qr.QrFormScreen
+import com.example.evaluacion.ui.qr.QrViewModel
+import com.example.evaluacion.ui.qr.QrViewModelFactory
 
 
 // Centraliza la navegación de toda la aplicación.
@@ -66,6 +71,14 @@ fun AppNavigation() {
     val solicitudViewModel: SolicitudViewModel =
         viewModel(factory = factory)
 
+    val qrRepository = remember {
+        QrRepository(database.qrDao())
+    }
+    val qrFactory = remember {
+        QrViewModelFactory(qrRepository)
+    }
+    val qrViewModel: QrViewModel = viewModel(factory = qrFactory)
+
 
     // NavHost contiene todas las rutas disponibles.
     // startDestination indica que la primera pantalla
@@ -105,6 +118,9 @@ fun AppNavigation() {
                 // Accede al módulo de solicitudes.
                 onSolicitudes = {
                     navController.navigate("solicitudes")
+                },
+                onQrs = {
+                    navController.navigate("qrs")
                 },
                 // Cierra la sesión simulada y regresa al Login.
                 onCerrarSesion = {
@@ -154,6 +170,32 @@ fun AppNavigation() {
                         "solicitud_form/$solicitudId"
                     )
                 }
+            )
+        }
+
+        composable(route = "qrs") {
+            ListaQrScreen(
+                viewModel = qrViewModel,
+                onVolver = { navController.popBackStack() },
+                onNuevoQr = { navController.navigate("qr_form/0") },
+                onEditarQr = { qrId -> navController.navigate("qr_form/$qrId") }
+            )
+        }
+
+        composable(
+            route = "qr_form/{qrId}",
+            arguments = listOf(
+                navArgument("qrId") { type = NavType.IntType }
+            )
+        ) { backStackEntry ->
+            val qrId = backStackEntry.arguments?.getInt("qrId") ?: 0
+            LaunchedEffect(qrId) {
+                if (qrId == 0) qrViewModel.nuevoQr() else qrViewModel.cargarQr(qrId)
+            }
+            QrFormScreen(
+                viewModel = qrViewModel,
+                onVolver = { navController.popBackStack() },
+                onGuardadoExitoso = { navController.popBackStack() }
             )
         }
 

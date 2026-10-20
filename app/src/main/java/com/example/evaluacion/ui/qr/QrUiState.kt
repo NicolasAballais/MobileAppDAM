@@ -10,5 +10,6 @@ data class QrUiState(
     val descripcionError: String? = null,
 
     val guardando: Boolean = false,
-    val guardadoExitosamente: Boolean = false
+    val guardadoExitosamente: Boolean = false,
+    val errorGuardado: String? = null
 )

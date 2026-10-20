@@ -80,6 +80,15 @@ class QrViewModel(
 
     fun guardarQr() {
 
+        // Un QR nuevo solo puede guardarse mediante guardarQrEscaneado().
+        // Esta comprobación evita crear códigos manuales sin usar la cámara.
+        if (_uiState.value.id == 0) {
+            _uiState.update {
+                it.copy(errorGuardado = "Primero debes escanear un QR.")
+            }
+            return
+        }
+
         if (!validarFormulario()) {
             return
         }
@@ -128,6 +137,57 @@ class QrViewModel(
                     guardando = false,
                     guardadoExitosamente = true
                 )
+            }
+        }
+    }
+
+    fun guardarQrEscaneado(contenido: String) {
+        val codigo = contenido.trim()
+        if (codigo.isEmpty()) {
+            _uiState.update {
+                it.copy(errorGuardado = "Primero debes escanear un QR.")
+            }
+            return
+        }
+
+        val state = _uiState.value
+        _uiState.update { it.copy(guardando = true, errorGuardado = null) }
+
+        viewModelScope.launch {
+            try {
+                if (state.id == 0) {
+                    repository.insertar(
+                        QrEntity(
+                            codigo = codigo,
+                            titulo = state.titulo.ifBlank { "QR escaneado" },
+                            descripcion = state.descripcion.ifBlank { codigo },
+                            estado = "Recibida",
+                            fechaCreacion = System.currentTimeMillis()
+                        )
+                    )
+                } else {
+                    val existente = repository.obtenerPorId(state.id)
+                    existente?.let {
+                        repository.actualizar(
+                            it.copy(
+                                codigo = codigo,
+                                titulo = state.titulo.ifBlank { it.titulo },
+                                descripcion = state.descripcion.ifBlank { codigo }
+                            )
+                        )
+                    }
+                }
+                _uiState.update {
+                    it.copy(guardando = false, guardadoExitosamente = true)
+                }
+            } catch (error: Exception) {
+                _uiState.update {
+                    it.copy(
+                        guardando = false,
+                        errorGuardado = error.localizedMessage
+                            ?: "No se pudo guardar el QR."
+                    )
+                }
             }
         }
     }

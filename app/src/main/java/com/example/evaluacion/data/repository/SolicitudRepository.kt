@@ -44,4 +44,8 @@ class SolicitudRepository(
     suspend fun actualizar(solicitud: SolicitudEntity) {
         solicitudDao.actualizar(solicitud)
     }
+
+    suspend fun eliminarPorId(id: Int) {
+        solicitudDao.eliminarPorId(id)
+    }
 }

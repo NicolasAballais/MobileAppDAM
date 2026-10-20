@@ -37,4 +37,7 @@ interface SolicitudDao {
     // Room reconoce qué registro modificar mediante su PrimaryKey.
     @Update
     suspend fun actualizar(solicitud: SolicitudEntity)
+
+    @Query("DELETE FROM solicitudes WHERE id = :id")
+    suspend fun eliminarPorId(id: Int)
 }

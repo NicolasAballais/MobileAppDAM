@@ -21,4 +21,7 @@ interface QrDao {
 
     @Update
     suspend fun actualizar(qr: QrEntity)
+
+    @Query("DELETE FROM qrs WHERE id = :id")
+    suspend fun eliminarPorId(id: Int)
 }

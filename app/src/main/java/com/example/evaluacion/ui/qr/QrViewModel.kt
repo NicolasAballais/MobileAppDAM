@@ -1,5 +1,6 @@
 package com.example.evaluacion.ui.qr
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.evaluacion.data.local.QrEntity
@@ -159,7 +160,9 @@ class QrViewModel(
                     repository.insertar(
                         QrEntity(
                             codigo = codigo,
-                            titulo = state.titulo.ifBlank { "QR escaneado" },
+                            titulo = state.titulo.ifBlank {
+                                tituloDesdeUrl(codigo) ?: "QR escaneado"
+                            },
                             descripcion = state.descripcion.ifBlank { codigo },
                             estado = "Recibida",
                             fechaCreacion = System.currentTimeMillis()
@@ -192,6 +195,15 @@ class QrViewModel(
         }
     }
 
+    private fun tituloDesdeUrl(contenido: String): String? {
+        val url = if ("://" in contenido) contenido else "https://$contenido"
+        val uri = Uri.parse(url)
+        if (uri.scheme !in setOf("http", "https")) return null
+
+        val host = uri.host?.removePrefix("www.") ?: return null
+        return host.substringBefore('.').takeIf { it.isNotBlank() }
+    }
+
     fun cargarQr(id: Int) {
 
         viewModelScope.launch {
@@ -213,6 +225,12 @@ class QrViewModel(
 
     fun nuevoQr() {
         _uiState.value = QrUiState()
+    }
+
+    fun eliminarQr(id: Int) {
+        viewModelScope.launch {
+            repository.eliminarPorId(id)
+        }
     }
 
     fun onGuardadoConsumido() {

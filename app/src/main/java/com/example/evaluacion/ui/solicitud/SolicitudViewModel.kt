@@ -199,6 +199,12 @@ class SolicitudViewModel(
         _uiState.value = SolicitudUiState()
     }
 
+    fun eliminarSolicitud(id: Int) {
+        viewModelScope.launch {
+            repository.eliminarPorId(id)
+        }
+    }
+
     fun onGuardadoConsumido() {
         _uiState.update {
             it.copy(guardadoExitosamente = false)

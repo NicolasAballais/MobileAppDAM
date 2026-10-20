@@ -18,4 +18,8 @@ class QrRepository(
     suspend fun actualizar(qr: QrEntity) {
         qrDao.actualizar(qr)
     }
+
+    suspend fun eliminarPorId(id: Int) {
+        qrDao.eliminarPorId(id)
+    }
 }

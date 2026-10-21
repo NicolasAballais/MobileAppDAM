@@ -14,10 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.TextButton
 
-// Pantalla principal de menú.
-// Para esta primera entrega funciona como punto intermedio entre el Login y el módulo de Solicitudes.
-// El caso completo tendrá más funcionalidades posteriormente, pero actualmente el foco corresponde
-// al módulo de solicitudes.
 @Composable
 fun MenuScreen(
     onSolicitudes: () -> Unit,
@@ -33,14 +29,11 @@ fun MenuScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
 
-        // Título de bienvenida al menú principal.
         Text(
             text = "Menú principal",
             style = MaterialTheme.typography.headlineMedium
         )
 
-        // Acceso al módulo funcional desarrollado
-        // para esta primera entrega.
         Button(
             onClick = onSolicitudes,
             modifier = Modifier
@@ -61,12 +54,10 @@ fun MenuScreen(
         ) {
 
             Text(
-                text = "Gestionar Qrs"
+                text = "Consultar solicitud por QR"
             )
         }
 
-        // Permite cerrar la sesión simulada
-        // y regresar a la pantalla de Login.
         TextButton(
             onClick = onCerrarSesion,
             modifier = Modifier

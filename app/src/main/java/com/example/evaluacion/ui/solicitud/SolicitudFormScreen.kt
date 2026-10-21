@@ -1,19 +1,33 @@
 package com.example.evaluacion.ui.solicitud
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -26,8 +40,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import coil.compose.AsyncImage
+import com.example.evaluacion.notification.NotificacionHelper
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -36,118 +59,472 @@ fun SolicitudFormScreen(
     onVolver: () -> Unit,
     onGuardadoExitoso: () -> Unit
 ) {
-    val state by viewModel.uiState.collectAsState()
-    var categoriasAbiertas by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.guardadoExitosamente) {
+    val state by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+
+    var categoriasAbiertas by remember {
+        mutableStateOf(false)
+    }
+
+    var archivoPendiente by remember {
+        mutableStateOf<File?>(null)
+    }
+
+    val tomarFotoLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.TakePicture()
+        ) { exito ->
+
+            val archivo = archivoPendiente
+
+            if (exito && archivo != null) {
+
+                viewModel.agregarEvidencia(
+                    archivo.absolutePath
+                )
+
+            } else {
+
+                archivo?.delete()
+            }
+
+            archivoPendiente = null
+        }
+
+    val abrirCamara: () -> Unit = {
+
+        val carpeta =
+            File(
+                context.filesDir,
+                "evidencias"
+            ).apply {
+                mkdirs()
+            }
+
+        val archivo =
+            File(
+                carpeta,
+                "evidencia_${System.currentTimeMillis()}.jpg"
+            )
+
+        archivoPendiente = archivo
+
+        val uri =
+            FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                archivo
+            )
+
+        tomarFotoLauncher.launch(uri)
+    }
+
+    val permisoCamaraLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { permitido ->
+
+            if (permitido) {
+                abrirCamara()
+            }
+        }
+
+
+    LaunchedEffect(
+        state.guardadoExitosamente
+    ) {
+
         if (state.guardadoExitosamente) {
+
+            val esEdicion =
+                state.id != 0
+
+            NotificacionHelper
+                .mostrarSolicitudGuardada(
+                    context = context,
+                    esEdicion = esEdicion
+                )
+
             viewModel.onGuardadoConsumido()
+
             onGuardadoExitoso()
         }
     }
 
+
     Scaffold(
+
         topBar = {
+
             TopAppBar(
+
                 title = {
-                    Text(if (state.id == 0) "Nueva solicitud" else "Editar solicitud")
+
+                    Text(
+                        if (state.id == 0) {
+                            "Nueva solicitud"
+                        } else {
+                            "Editar solicitud"
+                        }
+                    )
                 },
+
                 navigationIcon = {
-                    TextButton(onClick = onVolver) { Text("Volver") }
+
+                    TextButton(
+                        onClick = {
+
+                            viewModel
+                                .descartarCambiosEvidencias()
+
+                            onVolver()
+                        }
+                    ) {
+
+                        Text("Volver")
+                    }
                 }
             )
         },
+
+
         bottomBar = {
+
             Button(
-                onClick = viewModel::guardarSolicitud,
+                onClick =
+                    viewModel::guardarSolicitud,
+
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                enabled = !state.guardando
+                    .padding(
+                        horizontal = 16.dp,
+                        vertical = 12.dp
+                    ),
+
+                enabled =
+                    !state.guardando
             ) {
+
                 if (state.guardando) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+
+                    Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(8.dp)
+                    ) {
+
                         CircularProgressIndicator()
+
                         Text("Guardando...")
                     }
+
                 } else {
-                    Text(if (state.id == 0) "Guardar solicitud" else "Guardar cambios")
+
+                    Text(
+                        if (state.id == 0) {
+                            "Guardar solicitud"
+                        } else {
+                            "Guardar cambios"
+                        }
+                    )
                 }
             }
         }
+
     ) { innerPadding ->
+
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .verticalScroll(
+                    rememberScrollState()
+                ),
+
+            verticalArrangement =
+                Arrangement.spacedBy(16.dp)
         ) {
+
+
             OutlinedTextField(
                 value = state.titulo,
-                onValueChange = viewModel::onTituloChange,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Título") },
-                isError = state.tituloError != null,
-                supportingText = { state.tituloError?.let { Text(it) } },
+                onValueChange =
+                    viewModel::onTituloChange,
+                modifier =
+                    Modifier.fillMaxWidth(),
+                label = {
+                    Text("Título")
+                },
+                isError =
+                    state.tituloError != null,
+                supportingText = {
+
+                    state.tituloError
+                        ?.let {
+                            Text(it)
+                        }
+                },
                 singleLine = true
             )
 
+
             OutlinedTextField(
                 value = state.descripcion,
-                onValueChange = viewModel::onDescripcionChange,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Descripción") },
-                isError = state.descripcionError != null,
-                supportingText = { state.descripcionError?.let { Text(it) } },
+                onValueChange =
+                    viewModel::onDescripcionChange,
+                modifier =
+                    Modifier.fillMaxWidth(),
+                label = {
+                    Text("Descripción")
+                },
+                isError =
+                    state.descripcionError != null,
+                supportingText = {
+
+                    state.descripcionError
+                        ?.let {
+                            Text(it)
+                        }
+                },
                 minLines = 3
             )
 
+
             ExposedDropdownMenuBox(
-                expanded = categoriasAbiertas,
-                onExpandedChange = { categoriasAbiertas = !categoriasAbiertas }
+                expanded =
+                    categoriasAbiertas,
+
+                onExpandedChange = {
+                    categoriasAbiertas =
+                        !categoriasAbiertas
+                }
             ) {
+
                 OutlinedTextField(
-                    value = state.categoria,
+                    value =
+                        state.categoria,
                     onValueChange = {},
                     modifier = Modifier
                         .menuAnchor()
                         .fillMaxWidth(),
-                    label = { Text("Categoría") },
+                    label = {
+                        Text("Categoría")
+                    },
                     readOnly = true,
                     trailingIcon = {
-                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoriasAbiertas)
+
+                        ExposedDropdownMenuDefaults
+                            .TrailingIcon(
+                                expanded =
+                                    categoriasAbiertas
+                            )
                     },
-                    isError = state.categoriaError != null,
-                    supportingText = { state.categoriaError?.let { Text(it) } },
+                    isError =
+                        state.categoriaError != null,
+                    supportingText = {
+
+                        state.categoriaError
+                            ?.let {
+                                Text(it)
+                            }
+                    },
                     singleLine = true
                 )
+
+
                 ExposedDropdownMenu(
-                    expanded = categoriasAbiertas,
-                    onDismissRequest = { categoriasAbiertas = false }
-                ) {
-                    CategoriaSolicitud.entries.forEach { categoria ->
-                        DropdownMenuItem(
-                            text = { Text(categoria.nombre) },
-                            onClick = {
-                                viewModel.onCategoriaChange(categoria.nombre)
-                                categoriasAbiertas = false
-                            }
-                        )
+                    expanded =
+                        categoriasAbiertas,
+
+                    onDismissRequest = {
+                        categoriasAbiertas =
+                            false
                     }
+                ) {
+
+                    CategoriaSolicitud
+                        .entries
+                        .forEach { categoria ->
+
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        categoria.nombre
+                                    )
+                                },
+
+                                onClick = {
+
+                                    viewModel
+                                        .onCategoriaChange(
+                                            categoria.nombre
+                                        )
+
+                                    categoriasAbiertas =
+                                        false
+                                }
+                            )
+                        }
                 }
             }
 
+
             OutlinedTextField(
                 value = state.servicio,
-                onValueChange = viewModel::onServicioChange,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Servicio relacionado") },
-                isError = state.servicioError != null,
-                supportingText = { state.servicioError?.let { Text(it) } },
+                onValueChange =
+                    viewModel::onServicioChange,
+                modifier =
+                    Modifier.fillMaxWidth(),
+                label = {
+                    Text(
+                        "Servicio relacionado"
+                    )
+                },
+                isError =
+                    state.servicioError != null,
+                supportingText = {
+
+                    state.servicioError
+                        ?.let {
+                            Text(it)
+                        }
+                },
                 singleLine = true
             )
+
+
+            // EVIDENCIAS FOTOGRÁFICAS
+
+            Text(
+                text = "Evidencias fotográficas",
+                style =
+                    MaterialTheme.typography.titleMedium
+            )
+
+
+            if (state.evidencias.isEmpty()) {
+
+                Text(
+                    text =
+                        "La solicitud no tiene fotografías adjuntas.",
+                    style =
+                        MaterialTheme.typography.bodyMedium
+                )
+
+            } else {
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(
+                            rememberScrollState()
+                        ),
+
+                    horizontalArrangement =
+                        Arrangement.spacedBy(12.dp)
+                ) {
+
+
+                    state.evidencias
+                        .forEach { evidencia ->
+
+
+                            Box(
+                                modifier =
+                                    Modifier.size(140.dp)
+                            ) {
+
+
+                                AsyncImage(
+                                    model =
+                                        File(
+                                            evidencia.rutaImagen
+                                        ),
+                                    contentDescription =
+                                        "Evidencia fotográfica",
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(
+                                            RoundedCornerShape(
+                                                12.dp
+                                            )
+                                        ),
+                                    contentScale =
+                                        ContentScale.Crop
+                                )
+
+
+                                IconButton(
+                                    onClick = {
+
+                                        viewModel
+                                            .eliminarEvidencia(
+                                                evidencia
+                                            )
+                                    },
+
+                                    modifier =
+                                        Modifier.align(
+                                            Alignment.TopEnd
+                                        )
+                                ) {
+
+                                    Icon(
+                                        imageVector =
+                                            Icons.Default.Delete,
+                                        contentDescription =
+                                            "Eliminar evidencia"
+                                    )
+                                }
+                            }
+                        }
+                }
+            }
+
+
+            Button(
+                onClick = {
+
+                    val tienePermiso =
+                        ContextCompat
+                            .checkSelfPermission(
+                                context,
+                                Manifest.permission.CAMERA
+                            ) ==
+                                PackageManager
+                                    .PERMISSION_GRANTED
+
+
+                    if (tienePermiso) {
+
+                        abrirCamara()
+
+                    } else {
+
+                        permisoCamaraLauncher
+                            .launch(
+                                Manifest.permission.CAMERA
+                            )
+                    }
+                },
+
+                modifier =
+                    Modifier.fillMaxWidth()
+            ) {
+
+                Icon(
+                    imageVector =
+                        Icons.Default.CameraAlt,
+                    contentDescription = null
+                )
+
+                Text(
+                    text =
+                        "  Agregar evidencia fotográfica"
+                )
+            }
         }
     }
 }

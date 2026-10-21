@@ -20,17 +20,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
 
-// Pantalla inicial de acceso a la aplicación.
-// Para esta primera entrega el login es simulado,
-// ya que el foco principal corresponde al módulo de solicitudes.
-// Su propósito es permitir demostrar la secuencia de navegación:
-// Login → Menú → Lista de solicitudes → Formulario.
 @Composable
 fun LoginScreen(
     onIngresar: () -> Unit
 ) {
-    // Estos estados son exclusivamente visuales para este login simulado.
-    // La autenticación real no forma parte del alcance actual.
+
     var correo by remember {
         mutableStateOf("")
     }
@@ -47,14 +41,11 @@ fun LoginScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
 
-        // Título principal.
         Text(
             text = "Gestión de Solicitudes",
             style = MaterialTheme.typography.headlineMedium
         )
 
-        // Correo ficticio utilizado solamente para representar
-        // visualmente un formulario de acceso.
         OutlinedTextField(
             value = correo,
             onValueChange = {
@@ -69,8 +60,6 @@ fun LoginScreen(
             singleLine = true
         )
 
-        // Contraseña ficticia.
-        // PasswordVisualTransformation oculta visualmente los caracteres.
         OutlinedTextField(
             value = clave,
             onValueChange = {
@@ -86,9 +75,6 @@ fun LoginScreen(
             singleLine = true
         )
 
-        // Al presionar ingresar se solicita navegar hacia el menú.
-        // Por ahora no validamos credenciales reales,
-        // porque ese módulo corresponde al alcance posterior del proyecto.
         Button(
             onClick = onIngresar,
             modifier = Modifier

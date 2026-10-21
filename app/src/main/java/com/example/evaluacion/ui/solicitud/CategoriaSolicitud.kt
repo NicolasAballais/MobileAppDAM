@@ -1,8 +1,5 @@
 package com.example.evaluacion.ui.solicitud
 
-
-// Catálogo de categorías utilizado para clasificar las solicitudes del MVP.
-// Estas categorías provienen de las sugerencias entregadas en el caso académico.
 enum class CategoriaSolicitud(
     val nombre: String
 ) {

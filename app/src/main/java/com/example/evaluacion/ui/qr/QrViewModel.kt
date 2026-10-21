@@ -17,11 +17,8 @@ import java.util.UUID
 class QrViewModel(
     private val repository: QrRepository
 ) : ViewModel() {
-
-    // Estado del formulario.
     private val _uiState = MutableStateFlow(QrUiState())
 
-    // La UI puede observar el estado, pero no modificarlo directamente.
     val uiState: StateFlow<QrUiState> = _uiState.asStateFlow()
 
     val qrs: StateFlow<List<QrEntity>> =
@@ -81,8 +78,6 @@ class QrViewModel(
 
     fun guardarQr() {
 
-        // Un QR nuevo solo puede guardarse mediante guardarQrEscaneado().
-        // Esta comprobación evita crear códigos manuales sin usar la cámara.
         if (_uiState.value.id == 0) {
             _uiState.update {
                 it.copy(errorGuardado = "Primero debes escanear un QR.")

@@ -13,9 +13,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.TextButton
+import com.example.evaluacion.data.auth.RolUsuario
+import com.example.evaluacion.data.auth.UsuarioAutenticado
 
 @Composable
 fun MenuScreen(
+    usuario: UsuarioAutenticado,
+    cerrandoSesion: Boolean,
     onSolicitudes: () -> Unit,
     onQrs:()-> Unit,
     onCerrarSesion: () -> Unit,
@@ -35,32 +39,31 @@ fun MenuScreen(
             style = MaterialTheme.typography.headlineMedium
         )
 
-        Button(
-            onClick = onSolicitudes,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 24.dp)
-        ) {
+        Text(
+            text = "${usuario.nombre} · ${usuario.rol.etiqueta}",
+            modifier = Modifier.padding(top = 8.dp)
+        )
 
-            Text(
-                text = "Gestionar solicitudes"
-            )
-        }
-        //Qrs
-        Button(
-            onClick = onQrs,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 24.dp)
-        ) {
-
-            Text(
-                text = "Consultar solicitud por QR"
-            )
+        if (usuario.rol == RolUsuario.CLIENTE) {
+            Button(
+                onClick = onSolicitudes,
+                enabled = !cerrandoSesion,
+                modifier = Modifier.fillMaxWidth().padding(top = 24.dp)
+            ) {
+                Text("Gestionar solicitudes locales")
+            }
+            Button(
+                onClick = onQrs,
+                enabled = !cerrandoSesion,
+                modifier = Modifier.fillMaxWidth().padding(top = 24.dp)
+            ) {
+                Text("Consultar solicitud local por QR")
+            }
         }
         //POSTS
         Button(
             onClick = onPosts,
+            enabled = !cerrandoSesion,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 24.dp)
@@ -73,13 +76,14 @@ fun MenuScreen(
         //CERRAR SESIÓN
         TextButton(
             onClick = onCerrarSesion,
+            enabled = !cerrandoSesion,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 12.dp)
         ) {
 
             Text(
-                text = "Cerrar sesión"
+                text = if (cerrandoSesion) "Cerrando sesión…" else "Cerrar sesión"
             )
         }
 

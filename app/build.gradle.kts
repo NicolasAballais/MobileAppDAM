@@ -1,7 +1,31 @@
+import java.net.URI
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+}
+
+val usuariosDebugBaseUrl = providers.gradleProperty("usuariosDebugBaseUrl")
+    .orElse("http://10.0.2.2:8081/").get()
+val usuariosReleaseBaseUrl = providers.gradleProperty("usuariosReleaseBaseUrl").orElse("").get()
+
+fun urlUsuarios(valor: String, desarrollo: Boolean): String {
+    if (valor.isEmpty() && !desarrollo) return "\"\""
+    val uri = try {
+        URI(valor)
+    } catch (_: IllegalArgumentException) {
+        throw GradleException("La URL de usuarios tiene un formato inválido.")
+    } catch (_: java.net.URISyntaxException) {
+        throw GradleException("La URL de usuarios tiene un formato inválido.")
+    }
+    val esquemaValido = if (desarrollo) uri.scheme == "http" && uri.host == "10.0.2.2"
+        else uri.scheme == "https" && uri.host != null
+    require(esquemaValido && uri.userInfo == null && uri.rawQuery == null &&
+            uri.rawFragment == null && uri.rawPath in setOf("", "/")) {
+        "La URL de usuarios debe indicar solo el origen del servicio. Release requiere HTTPS."
+    }
+    return "\"" + valor.trimEnd('/') + "/\""
 }
 
 android {
@@ -21,7 +45,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("String", "USUARIOS_BASE_URL", urlUsuarios(usuariosDebugBaseUrl, true))
+        }
         release {
+            buildConfigField("String", "USUARIOS_BASE_URL", urlUsuarios(usuariosReleaseBaseUrl, false))
             optimization {
                 enable = false
             }
@@ -33,6 +61,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

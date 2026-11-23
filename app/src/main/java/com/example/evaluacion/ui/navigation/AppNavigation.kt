@@ -1,17 +1,29 @@
 package com.example.evaluacion.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.evaluacion.data.local.AppDatabase
+import com.example.evaluacion.BuildConfig
+import com.example.evaluacion.data.auth.AlmacenSesionCifrado
+import com.example.evaluacion.data.auth.RolUsuario
+import com.example.evaluacion.data.remote.backend.AccesoRedDesarrollo
+import com.example.evaluacion.data.remote.backend.BackendUsuarios
+import com.example.evaluacion.data.repository.AutenticacionRepository
 import com.example.evaluacion.data.repository.SolicitudRepository
 import com.example.evaluacion.ui.login.LoginScreen
+import com.example.evaluacion.ui.login.LoginViewModel
 import com.example.evaluacion.ui.menu.MenuScreen
 import com.example.evaluacion.ui.solicitud.ListaSolicitudesScreen
 import com.example.evaluacion.ui.solicitud.SolicitudFormScreen
@@ -30,6 +42,39 @@ fun AppNavigation() {
     val navController = rememberNavController()
 
     val context = LocalContext.current
+    val appContext = context.applicationContext
+    val loginFactory = remember(appContext) {
+        viewModelFactory {
+            initializer {
+                LoginViewModel(
+                    AutenticacionRepository(
+                        BackendUsuarios.api,
+                        AlmacenSesionCifrado(appContext, BuildConfig.USUARIOS_BASE_URL),
+                        permisoRed = { AccesoRedDesarrollo.concedido(appContext) }
+                    )
+                )
+            }
+        }
+    }
+    val loginViewModel: LoginViewModel = viewModel(factory = loginFactory)
+    val estadoLogin by loginViewModel.estado.collectAsStateWithLifecycle()
+
+    LaunchedEffect(estadoLogin.sesion?.usuario, estadoLogin.cargando) {
+        val ruta = navController.currentDestination?.route ?: return@LaunchedEffect
+        if (estadoLogin.cargando) return@LaunchedEffect
+        val usuario = estadoLogin.sesion?.usuario
+        val destino = when {
+            usuario == null && ruta != "login" -> "login"
+            usuario != null && ruta == "login" -> "menu"
+            usuario != null && usuario.rol != RolUsuario.CLIENTE &&
+                    ruta in listOf("solicitudes", "solicitud_form/{solicitudId}", "qrs") -> "menu"
+            else -> return@LaunchedEffect
+        }
+        navController.navigate(destino) {
+            popUpTo(navController.graph.id) { inclusive = true }
+            launchSingleTop = true
+        }
+    }
 
     val database = remember {
         AppDatabase.getDatabase(context)
@@ -64,38 +109,25 @@ fun AppNavigation() {
         // LOGIN
         // -------------------------
         composable(route = "login") {
-
-            LoginScreen(
-                onIngresar = {
-                    navController.navigate("menu") {
-
-                        popUpTo("login") {
-                            inclusive = true
-                        }
-                    }
-                }
-            )
+            if (estadoLogin.sesion == null) {
+                LoginScreen(estadoLogin, loginViewModel::iniciarSesion, loginViewModel::restaurarSesion)
+            }
         }
         // -------------------------
         // MENÚ PRINCIPAL
         // -------------------------
         composable(route = "menu") {
+            val usuario = estadoLogin.sesion?.usuario ?: return@composable
             MenuScreen(
+                usuario = usuario,
+                cerrandoSesion = estadoLogin.cerrando,
                 onSolicitudes = {
                     navController.navigate("solicitudes")
                 },
                 onQrs = {
                     navController.navigate("qrs")
                 },
-                onCerrarSesion = {
-
-                    navController.navigate("login") {
-
-                        popUpTo("menu") {
-                            inclusive = true
-                        }
-                    }
-                },
+                onCerrarSesion = loginViewModel::cerrarSesion,
                 onPosts = {
                     navController.navigate("posts")
                 }
@@ -106,6 +138,7 @@ fun AppNavigation() {
         // LISTA DE SOLICITUDES
         // -------------------------
         composable(route = "solicitudes") {
+            if (estadoLogin.sesion?.usuario?.rol != RolUsuario.CLIENTE) return@composable
 
             ListaSolicitudesScreen(
 
@@ -145,6 +178,7 @@ fun AppNavigation() {
             )
 
         ) { backStackEntry ->
+            if (estadoLogin.sesion?.usuario?.rol != RolUsuario.CLIENTE) return@composable
 
             val solicitudId =
                 backStackEntry.arguments
@@ -172,6 +206,7 @@ fun AppNavigation() {
         }
 
         composable(route = "qrs") {
+            if (estadoLogin.sesion?.usuario?.rol != RolUsuario.CLIENTE) return@composable
 
             QrFormScreen(
 
@@ -205,6 +240,7 @@ fun AppNavigation() {
         }
 
         composable(route = "posts") {
+            if (estadoLogin.sesion == null) return@composable
             val postViewModel: PostViewModel = viewModel()
             PostScreen(
                 viewModel = postViewModel,

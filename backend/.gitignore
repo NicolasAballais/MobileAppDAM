@@ -1,0 +1,14 @@
+**/.gradle/
+**/build/
+**/.idea/
+**/.env
+**/.env.*
+!**/.env.example
+**/application-local.properties
+**/application-local.yml
+**/application-local.yaml
+**/*secrets.properties
+**/*.pem
+**/*.key
+**/*.jks
+**/*.p12

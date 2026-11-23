@@ -1,7 +1,6 @@
 package com.example.evaluacion.ui.navigation
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -35,9 +34,7 @@ fun AppNavigation() {
     }
 
     val repository = remember {
-        SolicitudRepository(
-            database.solicitudDao()
-        )
+        SolicitudRepository(database)
     }
 
     val evidenciaRepository = remember {
@@ -61,7 +58,6 @@ fun AppNavigation() {
         navController = navController,
         startDestination = "login"
     ) {
-
         // -------------------------
         // LOGIN
         // -------------------------
@@ -78,7 +74,6 @@ fun AppNavigation() {
                 }
             )
         }
-
         // -------------------------
         // MENÚ PRINCIPAL
         // -------------------------
@@ -151,18 +146,14 @@ fun AppNavigation() {
                     ?.getInt("solicitudId")
                     ?: 0
 
-            LaunchedEffect(solicitudId) {
-                if (solicitudId == 0) {
-                    solicitudViewModel.nuevaSolicitud()
-                } else {
-                    solicitudViewModel.cargarSolicitud(
-                        solicitudId
-                    )
-                }
+            val formularioFactory = remember(solicitudId) {
+                SolicitudViewModelFactory(repository, evidenciaRepository, solicitudId)
             }
+            val formularioViewModel: SolicitudViewModel =
+                viewModel(viewModelStoreOwner = backStackEntry, factory = formularioFactory)
 
             SolicitudFormScreen(
-                viewModel = solicitudViewModel,
+                viewModel = formularioViewModel,
 
                 onVolver = {
                     navController.popBackStack()

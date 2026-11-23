@@ -22,7 +22,15 @@ data class SolicitudUiState(
     val categoriaError: String? = null,
     val servicioError: String? = null,
 
+    val cargando: Boolean = false,
+    val errorCarga: String? = null,
+    val capturandoFoto: Boolean = false,
     val guardando: Boolean = false,
+    val mensajeError: String? = null,
 
     val guardadoExitosamente: Boolean = false
-)
+) {
+    val puedeEditar: Boolean
+        get() = !cargando && errorCarga == null && !capturandoFoto &&
+                !guardando && !guardadoExitosamente
+}

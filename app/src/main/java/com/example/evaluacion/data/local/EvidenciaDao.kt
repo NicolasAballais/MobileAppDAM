@@ -21,6 +21,9 @@ interface EvidenciaDao {
         evidencia: EvidenciaEntity
     ): Long
 
+    @Query("SELECT EXISTS(SELECT 1 FROM evidencias WHERE rutaImagen = :rutaImagen)")
+    suspend fun tieneReferencia(rutaImagen: String): Boolean
+
     @Query(
         "DELETE FROM evidencias WHERE id = :id"
     )

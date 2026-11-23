@@ -2,6 +2,7 @@ package com.example.evaluacion.ui.solicitud
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
@@ -23,6 +24,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
@@ -67,57 +69,28 @@ fun SolicitudFormScreen(
         mutableStateOf(false)
     }
 
-    var archivoPendiente by remember {
-        mutableStateOf<File?>(null)
-    }
-
     val tomarFotoLauncher =
         rememberLauncherForActivityResult(
             ActivityResultContracts.TakePicture()
         ) { exito ->
-
-            val archivo = archivoPendiente
-
-            if (exito && archivo != null) {
-
-                viewModel.agregarEvidencia(
-                    archivo.absolutePath
-                )
-
-            } else {
-
-                archivo?.delete()
-            }
-
-            archivoPendiente = null
+            viewModel.completarCaptura(exito)
         }
 
-    val abrirCamara: () -> Unit = {
-
-        val carpeta =
-            File(
-                context.filesDir,
-                "evidencias"
-            ).apply {
-                mkdirs()
-            }
-
-        val archivo =
-            File(
-                carpeta,
-                "evidencia_${System.currentTimeMillis()}.jpg"
-            )
-
-        archivoPendiente = archivo
-
-        val uri =
-            FileProvider.getUriForFile(
+    fun abrirCamara() {
+        val archivo = viewModel.prepararCaptura(File(context.filesDir, "evidencias")) ?: return
+        try {
+            val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
                 archivo
             )
-
-        tomarFotoLauncher.launch(uri)
+            tomarFotoLauncher.launch(uri)
+        } catch (error: RuntimeException) {
+            viewModel.completarCaptura(
+                exito = false,
+                mensajeError = "No se pudo abrir la cámara."
+            )
+        }
     }
 
     val permisoCamaraLauncher =
@@ -130,6 +103,10 @@ fun SolicitudFormScreen(
             }
         }
 
+    val cerrarFormulario: () -> Unit = {
+        if (viewModel.descartarBorrador()) onVolver()
+    }
+    BackHandler(onBack = cerrarFormulario)
 
     LaunchedEffect(
         state.guardadoExitosamente
@@ -173,13 +150,8 @@ fun SolicitudFormScreen(
                 navigationIcon = {
 
                     TextButton(
-                        onClick = {
-
-                            viewModel
-                                .descartarCambiosEvidencias()
-
-                            onVolver()
-                        }
+                        onClick = cerrarFormulario,
+                        enabled = !state.guardando && !state.guardadoExitosamente
                     ) {
 
                         Text("Volver")
@@ -202,8 +174,7 @@ fun SolicitudFormScreen(
                         vertical = 12.dp
                     ),
 
-                enabled =
-                    !state.guardando
+                enabled = state.puedeEditar
             ) {
 
                 if (state.guardando) {
@@ -246,7 +217,17 @@ fun SolicitudFormScreen(
             verticalArrangement =
                 Arrangement.spacedBy(16.dp)
         ) {
-
+            if (state.cargando) {
+                CircularProgressIndicator()
+                return@Column
+            }
+            state.errorCarga?.let { error ->
+                Text(error, color = MaterialTheme.colorScheme.error)
+                return@Column
+            }
+            state.mensajeError?.let { error ->
+                Text(error, color = MaterialTheme.colorScheme.error)
+            }
 
             OutlinedTextField(
                 value = state.titulo,
@@ -254,6 +235,7 @@ fun SolicitudFormScreen(
                     viewModel::onTituloChange,
                 modifier =
                     Modifier.fillMaxWidth(),
+                enabled = state.puedeEditar,
                 label = {
                     Text("Título")
                 },
@@ -276,6 +258,7 @@ fun SolicitudFormScreen(
                     viewModel::onDescripcionChange,
                 modifier =
                     Modifier.fillMaxWidth(),
+                enabled = state.puedeEditar,
                 label = {
                     Text("Descripción")
                 },
@@ -293,12 +276,10 @@ fun SolicitudFormScreen(
 
 
             ExposedDropdownMenuBox(
-                expanded =
-                    categoriasAbiertas,
+                expanded = categoriasAbiertas && state.puedeEditar,
 
                 onExpandedChange = {
-                    categoriasAbiertas =
-                        !categoriasAbiertas
+                    if (state.puedeEditar) categoriasAbiertas = it
                 }
             ) {
 
@@ -307,8 +288,12 @@ fun SolicitudFormScreen(
                         state.categoria,
                     onValueChange = {},
                     modifier = Modifier
-                        .menuAnchor()
+                        .menuAnchor(
+                            ExposedDropdownMenuAnchorType.PrimaryNotEditable,
+                            enabled = state.puedeEditar
+                        )
                         .fillMaxWidth(),
+                    enabled = state.puedeEditar,
                     label = {
                         Text("Categoría")
                     },
@@ -335,8 +320,7 @@ fun SolicitudFormScreen(
 
 
                 ExposedDropdownMenu(
-                    expanded =
-                        categoriasAbiertas,
+                    expanded = categoriasAbiertas && state.puedeEditar,
 
                     onDismissRequest = {
                         categoriasAbiertas =
@@ -377,6 +361,7 @@ fun SolicitudFormScreen(
                     viewModel::onServicioChange,
                 modifier =
                     Modifier.fillMaxWidth(),
+                enabled = state.puedeEditar,
                 label = {
                     Text(
                         "Servicio relacionado"
@@ -457,6 +442,7 @@ fun SolicitudFormScreen(
 
 
                                 IconButton(
+                                    enabled = state.puedeEditar,
                                     onClick = {
 
                                         viewModel
@@ -485,6 +471,7 @@ fun SolicitudFormScreen(
 
 
             Button(
+                enabled = state.puedeEditar,
                 onClick = {
 
                     val tienePermiso =

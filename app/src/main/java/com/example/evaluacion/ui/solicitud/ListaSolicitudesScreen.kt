@@ -88,12 +88,7 @@ fun ListaSolicitudesScreen(
         floatingActionButton = {
 
             FloatingActionButton(
-                onClick = {
-
-                    viewModel.nuevaSolicitud()
-
-                    onNuevaSolicitud()
-                }
+                onClick = onNuevaSolicitud
             ) {
 
                 Icon(

@@ -2,7 +2,10 @@ package com.mobileappdam.solicitudes.controller;
 
 import com.mobileappdam.backend.seguridad.SeguridadWeb;
 import com.mobileappdam.backend.seguridad.Sesiones;
+import com.mobileappdam.solicitudes.document.EstadoSolicitud;
+import com.mobileappdam.solicitudes.document.Prioridad;
 import com.mobileappdam.solicitudes.dto.CrearSolicitudRequest;
+import com.mobileappdam.solicitudes.dto.FiltrosSolicitud;
 import com.mobileappdam.solicitudes.dto.SolicitudResponse;
 import com.mobileappdam.solicitudes.service.SolicitudService;
 import jakarta.validation.Valid;
@@ -18,6 +21,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -38,8 +42,12 @@ public class SolicitudController {
     }
 
     @GetMapping
-    public List<SolicitudResponse> listar(@RequestAttribute(SeguridadWeb.SESION) Sesiones.Autenticada actual) {
-        return service.listar(actual.usuario());
+    public List<SolicitudResponse> listar(@RequestAttribute(SeguridadWeb.SESION) Sesiones.Autenticada actual,
+            @RequestParam(required = false) String clienteId,
+            @RequestParam(required = false) EstadoSolicitud estado,
+            @RequestParam(required = false) Prioridad prioridad,
+            @RequestParam(required = false) String tecnicoId) {
+        return service.listar(actual.usuario(), new FiltrosSolicitud(clienteId, estado, prioridad, tecnicoId));
     }
 
     @GetMapping("/{id}")

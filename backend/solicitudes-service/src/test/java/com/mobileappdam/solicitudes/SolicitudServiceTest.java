@@ -9,6 +9,7 @@ import com.mobileappdam.backend.seguridad.Rol;
 import com.mobileappdam.solicitudes.document.Solicitud;
 import com.mobileappdam.solicitudes.dto.CrearSolicitudRequest;
 import com.mobileappdam.solicitudes.dto.EditarSolicitudRequest;
+import com.mobileappdam.solicitudes.repository.ConsultaSolicitudRepository;
 import com.mobileappdam.solicitudes.repository.SolicitudRepository;
 import com.mobileappdam.solicitudes.service.SolicitudService;
 import java.time.Instant;
@@ -20,7 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 class SolicitudServiceTest {
     private final SolicitudRepository repository = mock(SolicitudRepository.class);
-    private final SolicitudService service = new SolicitudService(repository);
+    private final SolicitudService service = new SolicitudService(repository, mock(ConsultaSolicitudRepository.class));
     private final Identidad cliente = new Identidad("demo-cliente", "Demo", Rol.CLIENTE);
     private final Solicitud original = Solicitud.nueva(
             "0123456789abcdef01234567", "SOL-0123456789ABCDEF01234567", "demo-cliente", "demo-soporte",

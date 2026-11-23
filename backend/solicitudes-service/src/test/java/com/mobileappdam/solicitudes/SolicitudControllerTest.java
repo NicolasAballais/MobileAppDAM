@@ -11,6 +11,7 @@ import com.mobileappdam.backend.seguridad.Rol;
 import com.mobileappdam.backend.seguridad.Sesiones;
 import com.mobileappdam.solicitudes.controller.SolicitudController;
 import com.mobileappdam.solicitudes.document.Solicitud;
+import com.mobileappdam.solicitudes.repository.ConsultaSolicitudRepository;
 import com.mobileappdam.solicitudes.repository.SolicitudRepository;
 import com.mobileappdam.solicitudes.service.SolicitudService;
 import java.time.Instant;
@@ -36,6 +37,7 @@ class SolicitudControllerTest {
 
     @Autowired MockMvc mvc;
     @MockitoBean SolicitudRepository repository;
+    @MockitoBean ConsultaSolicitudRepository consultas;
     @MockitoBean Sesiones sesiones;
 
     private final Solicitud propia = Solicitud.nueva("123", "SOL-PRUEBA", "demo-cliente", "demo-soporte",

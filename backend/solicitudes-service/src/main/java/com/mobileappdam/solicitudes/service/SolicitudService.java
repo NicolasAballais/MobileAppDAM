@@ -5,7 +5,9 @@ import com.mobileappdam.backend.seguridad.Rol;
 import com.mobileappdam.solicitudes.document.Solicitud;
 import com.mobileappdam.solicitudes.dto.CrearSolicitudRequest;
 import com.mobileappdam.solicitudes.dto.EditarSolicitudRequest;
+import com.mobileappdam.solicitudes.dto.FiltrosSolicitud;
 import com.mobileappdam.solicitudes.dto.SolicitudResponse;
+import com.mobileappdam.solicitudes.repository.ConsultaSolicitudRepository;
 import com.mobileappdam.solicitudes.repository.SolicitudRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -19,9 +21,11 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class SolicitudService {
     private final SolicitudRepository repository;
+    private final ConsultaSolicitudRepository consultas;
 
-    public SolicitudService(SolicitudRepository repository) {
+    public SolicitudService(SolicitudRepository repository, ConsultaSolicitudRepository consultas) {
         this.repository = repository;
+        this.consultas = consultas;
     }
 
     public SolicitudResponse crear(Identidad usuario, CrearSolicitudRequest entrada) {
@@ -33,7 +37,11 @@ public class SolicitudService {
         return SolicitudResponse.desde(repository.insert(solicitud));
     }
 
-    public List<SolicitudResponse> listar(Identidad usuario) {
+    public List<SolicitudResponse> listar(Identidad usuario, FiltrosSolicitud filtros) {
+        if (filtros.tieneFiltros()) {
+            usuario.exigirRol(Rol.ADMINISTRADOR);
+            return consultas.filtrarVigentes(filtros).stream().map(SolicitudResponse::desde).toList();
+        }
         var solicitudes = switch (usuario.rol()) {
             case ADMINISTRADOR -> repository.findByEliminadaEnIsNullOrderByFechaCreacionDesc();
             case CLIENTE -> repository.findByClienteIdAndEliminadaEnIsNullOrderByFechaCreacionDesc(usuario.id());
@@ -43,8 +51,12 @@ public class SolicitudService {
     }
 
     public SolicitudResponse consultar(Identidad usuario, String id) {
+        return SolicitudResponse.desde(buscarVisible(usuario, id));
+    }
+
+    Solicitud buscarVisible(Identidad usuario, String id) {
         return repository.findByIdAndEliminadaEnIsNull(id).filter(solicitud -> visiblePara(usuario, solicitud))
-                .map(SolicitudResponse::desde).orElseThrow(SolicitudService::noEncontrada);
+                .orElseThrow(SolicitudService::noEncontrada);
     }
 
     public SolicitudResponse consultarPorCodigo(Identidad usuario, String codigo) {

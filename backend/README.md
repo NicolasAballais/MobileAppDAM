@@ -1,6 +1,6 @@
 # Backend MobileAppDAM · Caso 009D
 
-Etapa 2A con dos aplicaciones Java 25 y Spring Boot 4.2.0. El build de este directorio tiene su propio Gradle Wrapper 9.6.0 y produce un JAR ejecutable por servicio. Los dos servidores escuchan en la interfaz local del PC. Los endpoints son para pruebas académicas con datos ficticios y requieren autenticación y autorización antes de cualquier exposición.
+Backend académico con dos aplicaciones Java 25 y Spring Boot 4.2.0. El build de este directorio tiene su propio Gradle Wrapper 9.6.0 y produce un JAR ejecutable por servicio. Los dos servidores escuchan en la interfaz local del PC. Consulta la [gestión de solicitudes de la Etapa 2B](docs/etapa-2b.md) para ver las transiciones, los filtros y el recorrido sobre una solicitud ficticia existente.
 
 ## Conexión a Atlas
 
@@ -144,4 +144,4 @@ foreach ($cabecera in @($cliente, $admin, $tecnico)) {
 Remove-Variable cliente,admin,tecnico,cabecera
 ```
 
-Las pruebas JUnit verifican el alcance entre clientes y técnicos, la validación de credenciales y la baja lógica con repositorios simulados. La comprobación real de la Etapa 2A requiere ejecutar estas pruebas HTTP contra los dos servicios conectados a Atlas. En esta fase, las asignaciones, los cambios de estado, los avances, las evidencias remotas y la integración con Android quedan fuera del flujo.
+Las pruebas JUnit verifican el alcance entre clientes y técnicos, la validación de credenciales y la baja lógica con repositorios simulados. Para comprobar asignaciones, transiciones y avances, sigue el [recorrido de la Etapa 2B](docs/etapa-2b.md#verificación-manual-con-powershell).

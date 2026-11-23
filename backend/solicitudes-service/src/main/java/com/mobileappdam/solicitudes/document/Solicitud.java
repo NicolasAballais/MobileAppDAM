@@ -32,7 +32,7 @@ public record Solicitud(
     public static Solicitud nueva(String id, String codigo, String clienteId, String servicioId,
                                   String titulo, String descripcion, String categoria, Instant fecha) {
         var estado = EstadoSolicitud.RECIBIDA;
-        var evento = Evento.crear(TipoEvento.CREADA, null, estado, fecha);
+        var evento = Evento.crear(TipoEvento.CREADA, clienteId, null, estado, fecha);
         return new Solicitud(id, codigo, clienteId, null, servicioId, titulo, descripcion, categoria,
                 estado, Prioridad.MEDIA, fecha, fecha, null, List.of(evento), List.of(), List.of(), null);
     }
@@ -48,7 +48,7 @@ public record Solicitud(
     private Solicitud actualizar(String servicioId, String titulo, String descripcion, String categoria,
                                   Instant fecha, Instant eliminadaEn, TipoEvento tipoEvento) {
         var eventos = new ArrayList<>(historial);
-        eventos.add(Evento.crear(tipoEvento, estado, estado, fecha));
+        eventos.add(Evento.crear(tipoEvento, null, estado, estado, fecha));
         return new Solicitud(id, codigo, clienteId, tecnicoId, servicioId, titulo, descripcion, categoria,
                 estado, prioridad, fechaCreacion, fecha, eliminadaEn, List.copyOf(eventos), comentarios,
                 evidencias, version);
@@ -60,8 +60,9 @@ public record Solicitud(
             String id, String actorId, TipoEvento tipo, EstadoSolicitud estadoAnterior,
             EstadoSolicitud estadoNuevo, String comentario, Instant fecha
     ) {
-        static Evento crear(TipoEvento tipo, EstadoSolicitud anterior, EstadoSolicitud nuevo, Instant fecha) {
-            return new Evento(UUID.randomUUID().toString(), null, tipo, anterior, nuevo, null, fecha);
+        static Evento crear(TipoEvento tipo, String actorId, EstadoSolicitud anterior,
+                            EstadoSolicitud nuevo, Instant fecha) {
+            return new Evento(UUID.randomUUID().toString(), actorId, tipo, anterior, nuevo, null, fecha);
         }
     }
 

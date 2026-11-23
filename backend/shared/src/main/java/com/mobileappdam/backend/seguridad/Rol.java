@@ -1,4 +1,4 @@
-package com.mobileappdam.usuarios.document;
+package com.mobileappdam.backend.seguridad;
 
 public enum Rol {
     CLIENTE, ADMINISTRADOR, TECNICO

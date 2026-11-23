@@ -1,6 +1,6 @@
 # Backend MobileAppDAM · Caso 009D
 
-Etapa 1A con dos aplicaciones Java 25 y Spring Boot 4.2.0. El build de este directorio tiene su propio Gradle Wrapper 9.6.0 y produce un JAR ejecutable por servicio. Los dos servidores escuchan en la interfaz local del PC. Los endpoints son para pruebas académicas con datos ficticios y requieren autenticación y autorización antes de cualquier exposición.
+Etapa 2A con dos aplicaciones Java 25 y Spring Boot 4.2.0. El build de este directorio tiene su propio Gradle Wrapper 9.6.0 y produce un JAR ejecutable por servicio. Los dos servidores escuchan en la interfaz local del PC. Los endpoints son para pruebas académicas con datos ficticios y requieren autenticación y autorización antes de cualquier exposición.
 
 ## Conexión a Atlas
 
@@ -21,81 +21,127 @@ try {
 
 [.env.example](.env.example) muestra el formato con un host ficticio. El servicio toma la variable del proceso. El ejemplo sirve como referencia y no se carga automáticamente.
 
-## Compilar, probar y arrancar
+## Preparar las cuentas de demostración
+
+Las cuentas mantienen los IDs `demo-cliente`, `demo-administrador` y `demo-tecnico`. Cada una usa una contraseña definida localmente y almacenada como hash BCrypt con costo 12. El perfil `credenciales-demo` actualiza únicamente `passwordHash` si falta o es nulo, verifica el rol esperado y conserva el resto del documento. Reiniciar con el perfil activo deja intactos los hashes ya configurados.
+
+En una base vacía, inicia primero `:usuarios-service:bootRun --args="--spring.profiles.active=demo"` y detén el servicio cuando termine de insertar los datos. En la base actual, usa los tres IDs existentes. En la terminal de usuarios, con `MONGODB_URI` ya preparada, introduce contraseñas distintas de al menos 12 caracteres y un máximo de 72 bytes UTF-8.
 
 ```powershell
-# Desde backend/
+function Leer-Secreto([string] $Mensaje) {
+    $seguro = Read-Host $Mensaje -AsSecureString
+    $puntero = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($seguro)
+    try { [Runtime.InteropServices.Marshal]::PtrToStringBSTR($puntero) }
+    finally {
+        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($puntero)
+        $seguro.Dispose()
+    }
+}
+
+$env:DEMO_CLIENTE_PASSWORD = Leer-Secreto 'Contraseña de demo-cliente'
+$env:DEMO_ADMINISTRADOR_PASSWORD = Leer-Secreto 'Contraseña de demo-administrador'
+$env:DEMO_TECNICO_PASSWORD = Leer-Secreto 'Contraseña de demo-tecnico'
+.\gradlew.bat --no-daemon :usuarios-service:bootRun --args="--spring.profiles.active=credenciales-demo"
+# Una vez preparado, detén Spring Boot con Ctrl+C y limpia las variables de arranque.
+Remove-Item Env:DEMO_CLIENTE_PASSWORD,Env:DEMO_ADMINISTRADOR_PASSWORD,Env:DEMO_TECNICO_PASSWORD
+```
+
+## Compilar y arrancar
+
+Ejecuta los comandos desde `backend/`. Cada terminal de servidor requiere su propia `MONGODB_URI`. Las contraseñas de arranque se usan durante el aprovisionamiento. Las ejecuciones normales consultan el hash de Atlas.
+
+```powershell
 .\gradlew.bat test bootJar
-
-# Terminal 1. El perfil demo inserta usuarios y catálogo reproducibles
-.\gradlew.bat --no-daemon :usuarios-service:bootRun --args="--spring.profiles.active=demo"
-
+# Terminal 1
+.\gradlew.bat --no-daemon :usuarios-service:bootRun
 # Terminal 2
 .\gradlew.bat --no-daemon :solicitudes-service:bootRun
 ```
 
-El perfil `demo` usa IDs fijos e inserta solo registros que faltan. Puede iniciarse varias veces conservando los documentos existentes. Para arrancar usuarios y catálogo sin sembrar datos, omite `--args`.
-
-Si el JDK no puede resolver dependencias por un certificado que Windows sí reconoce, usa temporalmente su almacén de confianza en la terminal de compilación. La verificación TLS sigue activa.
+Si el JDK no reconoce un certificado que Windows sí reconoce al resolver dependencias, usa temporalmente su almacén de confianza en la terminal de compilación. La verificación TLS sigue activa.
 
 ```powershell
 $env:JAVA_TOOL_OPTIONS = "$env:JAVA_TOOL_OPTIONS -Djavax.net.ssl.trustStoreType=Windows-ROOT -Djavax.net.ssl.trustStore=NONE"
 .\gradlew.bat --no-daemon test bootJar
 ```
 
-## Usuarios y catálogo · 8081
+## Sesión y permisos
 
-Las respuestas de usuarios tienen los campos `id`, `nombre` y `rol`. Los roles almacenados son `CLIENTE`, `ADMINISTRADOR` y `TECNICO`. Filtrar por rol es una consulta de datos. En catálogo se devuelven los servicios activos con `id`, `nombre`, `categoria` y `descripcion`.
+`POST /api/v1/sesiones` recibe `usuarioId` y `contrasena`. Tras verificar BCrypt, usuarios devuelve un token aleatorio opaco, `tipo: Bearer`, `expiraEn` y el perfil `usuario`. La colección `sesiones` guarda la huella SHA-256, el usuario y las fechas de vencimiento y revocación. Ambos servicios validan el encabezado `Authorization` contra la misma colección de `mobileappdam_009d` y resuelven el rol actual en `usuarios`. La sesión dura 30 minutos. El cierre fija `revocadaEn` y la sesión deja de ser válida para ambos servicios.
 
-| Método y ruta | Respuesta |
+| Método y ruta | Acceso |
 |---|---|
-| `GET /api/v1/usuarios` | Lista de usuarios. `?rol=TECNICO` lista solo técnicos. |
-| `GET /api/v1/usuarios/{id}` | Usuario o 404. |
-| `GET /api/v1/servicios` | Lista de servicios activos. Admite `?categoria=Soporte`. |
-| `GET /api/v1/servicios/{id}` | Servicio activo o 404. |
+| `POST /api/v1/sesiones` · 8081 | Inicio de sesión. Credenciales incorrectas devuelven 401. |
+| `GET /api/v1/usuarios/me` · 8081 | Perfil de la sesión. |
+| `DELETE /api/v1/sesiones/actual` · 8081 | Revoca la sesión presentada y devuelve 204. |
+| `GET /api/v1/usuarios` · 8081 | Administrador. `?rol=TECNICO` filtra los técnicos. |
+| `GET /api/v1/usuarios/{id}` · 8081 | Perfil propio o administrador. |
+| `GET /api/v1/servicios` y `/{id}` · 8081 | Catálogo para cualquier usuario autenticado. El listado admite `?categoria=Soporte`. |
+| `POST /api/v1/solicitudes` · 8082 | Cliente. El propietario y el autor del alta salen de la sesión. |
+| `GET /api/v1/solicitudes`, `/{id}` y `/por-codigo/{codigo}` · 8082 | Cliente titular, técnico asignado o administrador. |
+| `PATCH` y `DELETE /api/v1/solicitudes/{id}` · 8082 | 403 con sesión para los tres perfiles durante la Etapa 2A. Se conserva la lógica interna de edición, historial y baja lógica. |
+
+Una sesión ausente, inválida, expirada o revocada devuelve 401. Un recurso inexistente o fuera del alcance devuelve el mismo 404. Una operación reservada devuelve 403. El alta recibe `servicioId`, `titulo`, `descripcion` y `categoria`; el servidor mantiene el código, el estado `RECIBIDA`, la prioridad `MEDIA` y las fechas UTC. Los campos de identidad, rol, técnico, estado y prioridad quedan fuera de la entrada. Los errores de validación usan `application/problem+json`.
+
+## Verificar los tres perfiles desde PowerShell
+
+En una terminal de pruebas define `Leer-Secreto` con la función anterior. Los comandos asignan las sesiones a variables y solo muestran perfiles y estados HTTP. Crean una solicitud ficticia nueva y la dejan en la base para poder revisarla.
 
 ```powershell
-Invoke-RestMethod 'http://127.0.0.1:8081/api/v1/usuarios'
-Invoke-RestMethod 'http://127.0.0.1:8081/api/v1/usuarios?rol=TECNICO'
-Invoke-RestMethod 'http://127.0.0.1:8081/api/v1/servicios?categoria=Soporte'
-```
+$usuariosApi = 'http://127.0.0.1:8081/api/v1'
+$solicitudesApi = 'http://127.0.0.1:8082/api/v1/solicitudes'
 
-## Solicitudes · 8082
+function Abrir-Sesion([string] $Id) {
+    $cuerpo = @{ usuarioId = $Id; contrasena = (Leer-Secreto "Contraseña de $Id") } | ConvertTo-Json -Compress
+    $sesion = Invoke-RestMethod "$usuariosApi/sesiones" -Method Post -Body $cuerpo -ContentType 'application/json; charset=utf-8'
+    @{ Authorization = "Bearer $($sesion.token)" }
+}
 
-| Método y ruta | Respuesta |
-|---|---|
-| `POST /api/v1/solicitudes` | 201 con `Location` y la solicitud creada. |
-| `GET /api/v1/solicitudes` | Lista de solicitudes vigentes, por fecha de creación descendente. |
-| `GET /api/v1/solicitudes/{id}` | Solicitud vigente o 404. |
-| `GET /api/v1/solicitudes/por-codigo/{codigo}` | Solicitud vigente por código o 404. |
-| `PATCH /api/v1/solicitudes/{id}` | 200 con la solicitud actualizada. Admite `servicioId`, `titulo`, `descripcion` y `categoria`. |
-| `DELETE /api/v1/solicitudes/{id}` | 204. Registra una baja lógica y conserva el documento y su historial. |
+function Verificar-Http([string] $Uri, [string] $Metodo, [int] $Esperado, [hashtable] $Cabecera = @{}) {
+    try {
+        $respuesta = Invoke-WebRequest $Uri -Method $Metodo -Headers $Cabecera -UseBasicParsing -ErrorAction Stop
+        $status = [int] $respuesta.StatusCode
+    } catch {
+        if (-not $_.Exception.Response) { throw }
+        $status = [int] $_.Exception.Response.StatusCode
+    }
+    if ($status -ne $Esperado) { throw "Se esperaba HTTP $Esperado y llegó HTTP $status" }
+    "$Metodo $status"
+}
 
-El alta exige `clienteId`, `servicioId`, `titulo`, `descripcion` y `categoria`. El servidor asigna el ID como cadena, el código único, `RECIBIDA`, prioridad `MEDIA`, `tecnicoId: null` y fechas UTC en formato ISO 8601. La respuesta incluye `historial`, `comentarios` y `evidencias`. El historial registra las operaciones de esta etapa con `actorId: null` porque aún no hay una sesión autenticada. Los comentarios, las evidencias, las asignaciones y los cambios de estado tienen su estructura prevista para etapas posteriores.
+$cliente = Abrir-Sesion 'demo-cliente'
+$admin = Abrir-Sesion 'demo-administrador'
+$tecnico = Abrir-Sesion 'demo-tecnico'
+foreach ($cabecera in @($cliente, $admin, $tecnico)) {
+    Invoke-RestMethod "$usuariosApi/usuarios/me" -Headers $cabecera | Select-Object id,nombre,rol
+}
 
-`PATCH` conserva campos omitidos o con `null` y requiere al menos un valor editable. El estado, la prioridad y el propietario se mantienen durante esa edición. Los errores devuelven `application/problem+json` con `status` y `detail`. En validaciones de campos también incluyen `campos` con el motivo de cada campo inválido.
-
-```powershell
-$solicitudes = 'http://127.0.0.1:8082/api/v1/solicitudes'
-$cuerpo = @{
-    clienteId = 'demo-cliente'
+$entrada = @{
     servicioId = 'demo-soporte'
-    titulo = 'Diagnóstico de demo'
-    descripcion = 'Pantalla en negro al iniciar.'
+    titulo = '[DEMO-2A] Verificar alcance'
+    descripcion = 'Solicitud ficticia para comprobar permisos.'
     categoria = 'Soporte'
 } | ConvertTo-Json
-$creada = Invoke-RestMethod $solicitudes -Method Post -Body $cuerpo -ContentType 'application/json; charset=utf-8'
-$detalle = "$solicitudes/$($creada.id)"
-Invoke-RestMethod $detalle
-Invoke-RestMethod "$solicitudes/por-codigo/$($creada.codigo)"
-Invoke-RestMethod $detalle -Method Patch -Body '{"titulo":"Diagnóstico actualizado"}' -ContentType 'application/json; charset=utf-8'
-Invoke-RestMethod $solicitudes
-# Baja únicamente de la solicitud ficticia creada arriba
-Invoke-RestMethod $detalle -Method Delete
+$creada = Invoke-RestMethod $solicitudesApi -Method Post -Headers $cliente -Body $entrada -ContentType 'application/json; charset=utf-8'
+$detalle = "$solicitudesApi/$($creada.id)"
+$porCodigo = "$solicitudesApi/por-codigo/$($creada.codigo)"
+
+Verificar-Http $solicitudesApi GET 401
+Verificar-Http $solicitudesApi GET 200 $cliente
+Verificar-Http $solicitudesApi GET 200 $admin
+Verificar-Http $solicitudesApi GET 200 $tecnico
+Verificar-Http $porCodigo GET 200 $cliente
+Verificar-Http $detalle GET 200 $admin
+Verificar-Http $porCodigo GET 404 $tecnico
+Verificar-Http $detalle PATCH 403 $cliente
+Verificar-Http $detalle DELETE 403 $cliente
+
+foreach ($cabecera in @($cliente, $admin, $tecnico)) {
+    Verificar-Http "$usuariosApi/sesiones/actual" DELETE 204 $cabecera
+    Verificar-Http "$usuariosApi/usuarios/me" GET 401 $cabecera
+    Verificar-Http $solicitudesApi GET 401 $cabecera
+}
+Remove-Variable cliente,admin,tecnico,cabecera
 ```
 
-Los IDs de cliente y servicio se reciben como referencias de demostración. La verificación entre microservicios y el control de quién puede ejecutar cada acción se incorporarán en una fase posterior.
-
-## Verificar persistencia real
-
-Con la conexión privada configurada, arranca ambos servicios y crea la solicitud de ejemplo. Antes de darla de baja, reinicia `solicitudes-service` y consulta el mismo ID. En Atlas verifica las colecciones `usuarios`, `servicios_catalogo` y `solicitudes` dentro de `mobileappdam_009d`, además del índice único de `codigo`. Tras la baja, comprueba que la API devuelve 404 y el documento conserva `eliminadaEn` y el evento `BAJA_LOGICA`. Las pruebas JUnit ejecutan la lógica y los contratos HTTP con repositorios simulados.
+Las pruebas JUnit verifican el alcance entre clientes y técnicos, la validación de credenciales y la baja lógica con repositorios simulados. La comprobación real de la Etapa 2A requiere ejecutar estas pruebas HTTP contra los dos servicios conectados a Atlas. En esta fase, las asignaciones, los cambios de estado, los avances, las evidencias remotas y la integración con Android quedan fuera del flujo.

@@ -1,6 +1,6 @@
 package com.mobileappdam.usuarios.config;
 
-import com.mobileappdam.usuarios.document.Rol;
+import com.mobileappdam.backend.seguridad.Rol;
 import com.mobileappdam.usuarios.document.ServicioCatalogo;
 import com.mobileappdam.usuarios.document.Usuario;
 import java.util.List;
@@ -8,6 +8,7 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.annotation.Order;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -17,12 +18,13 @@ import org.springframework.data.mongodb.core.query.Update;
 @Profile("demo")
 class DatosDemo {
     @Bean
+    @Order(0)
     ApplicationRunner cargarDatosDemo(MongoTemplate mongo) {
         return args -> {
             var usuarios = List.of(
-                    new Usuario("demo-cliente", "Cliente Demo", Rol.CLIENTE),
-                    new Usuario("demo-administrador", "Administrador Demo", Rol.ADMINISTRADOR),
-                    new Usuario("demo-tecnico", "Técnico Demo", Rol.TECNICO)
+                    new Usuario("demo-cliente", "Cliente Demo", Rol.CLIENTE, null),
+                    new Usuario("demo-administrador", "Administrador Demo", Rol.ADMINISTRADOR, null),
+                    new Usuario("demo-tecnico", "Técnico Demo", Rol.TECNICO, null)
             );
             for (Usuario usuario : usuarios) {
                 mongo.upsert(Query.query(Criteria.where("id").is(usuario.id())),

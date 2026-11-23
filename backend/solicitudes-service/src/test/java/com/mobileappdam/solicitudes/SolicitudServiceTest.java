@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+import com.mobileappdam.backend.seguridad.Identidad;
+import com.mobileappdam.backend.seguridad.Rol;
 import com.mobileappdam.solicitudes.document.Solicitud;
 import com.mobileappdam.solicitudes.dto.CrearSolicitudRequest;
 import com.mobileappdam.solicitudes.dto.EditarSolicitudRequest;
@@ -19,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 class SolicitudServiceTest {
     private final SolicitudRepository repository = mock(SolicitudRepository.class);
     private final SolicitudService service = new SolicitudService(repository);
+    private final Identidad cliente = new Identidad("demo-cliente", "Demo", Rol.CLIENTE);
     private final Solicitud original = Solicitud.nueva(
             "0123456789abcdef01234567", "SOL-0123456789ABCDEF01234567", "demo-cliente", "demo-soporte",
             "Título original", "Diagnóstico", "Soporte", Instant.parse("2026-11-22T10:00:00Z"));
@@ -26,10 +29,10 @@ class SolicitudServiceTest {
     @Test
     void asignaCodigoPropioYEstadoInicial() {
         when(repository.insert(any(Solicitud.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        var entrada = new CrearSolicitudRequest(" demo-cliente ", "demo-soporte", " Pantalla negra ",
+        var entrada = new CrearSolicitudRequest("demo-soporte", " Pantalla negra ",
                 "Al iniciar", "Soporte");
-        var primera = service.crear(entrada);
-        var segunda = service.crear(entrada);
+        var primera = service.crear(cliente, entrada);
+        var segunda = service.crear(cliente, entrada);
 
         assertTrue(primera.id().matches("[0-9a-f]{24}"));
         assertTrue(primera.codigo().matches("SOL-[0-9A-F]{24}"));
@@ -40,7 +43,7 @@ class SolicitudServiceTest {
         assertEquals("MEDIA", primera.prioridad().name());
         assertNull(primera.tecnicoId());
         assertEquals("CREADA", primera.historial().getFirst().tipo());
-        assertNull(primera.historial().getFirst().actorId());
+        assertEquals(cliente.id(), primera.historial().getFirst().actorId());
     }
 
     @Test
@@ -69,6 +72,8 @@ class SolicitudServiceTest {
         verify(repository, never()).deleteById(any());
         assertNotNull(guardada.getValue().eliminadaEn());
         assertEquals(original.codigo(), guardada.getValue().codigo());
+        assertEquals(original.historial().getFirst(), guardada.getValue().historial().getFirst());
+        assertEquals(original.historial().size() + 1, guardada.getValue().historial().size());
         assertEquals(Solicitud.TipoEvento.BAJA_LOGICA, guardada.getValue().historial().getLast().tipo());
     }
 
@@ -76,8 +81,8 @@ class SolicitudServiceTest {
     void consultaNormalizaCodigoYResponde404AnteUnIdInexistente() {
         when(repository.findByCodigoAndEliminadaEnIsNull(original.codigo())).thenReturn(Optional.of(original));
 
-        assertEquals(original.id(), service.consultarPorCodigo(" sol-0123456789abcdef01234567 ").id());
-        var error = assertThrows(ResponseStatusException.class, () -> service.consultar("ausente"));
+        assertEquals(original.id(), service.consultarPorCodigo(cliente, " sol-0123456789abcdef01234567 ").id());
+        var error = assertThrows(ResponseStatusException.class, () -> service.consultar(cliente, "ausente"));
         assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
     }
 }

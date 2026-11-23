@@ -1,6 +1,6 @@
 package com.mobileappdam.usuarios.service;
 
-import com.mobileappdam.usuarios.document.Rol;
+import com.mobileappdam.backend.seguridad.Rol;
 import com.mobileappdam.usuarios.dto.ServicioCatalogoResponse;
 import com.mobileappdam.usuarios.dto.UsuarioResponse;
 import com.mobileappdam.usuarios.repository.CatalogoRepository;

@@ -25,6 +25,9 @@ subprojects {
         add("implementation", "org.springframework.boot:spring-boot-starter-webmvc")
         add("implementation", "org.springframework.boot:spring-boot-starter-data-mongodb")
         add("implementation", "org.springframework.boot:spring-boot-starter-validation")
+        if (project.name == "usuarios-service") {
+            add("implementation", "org.springframework.security:spring-security-crypto")
+        }
         add("testImplementation", "org.springframework.boot:spring-boot-starter-test")
         add("testImplementation", "org.springframework.boot:spring-boot-starter-webmvc-test")
         add("testRuntimeOnly", "org.junit.platform:junit-platform-launcher")

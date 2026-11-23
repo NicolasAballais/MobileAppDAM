@@ -1,5 +1,7 @@
 package com.mobileappdam.solicitudes.service;
 
+import com.mobileappdam.backend.seguridad.Identidad;
+import com.mobileappdam.backend.seguridad.Rol;
 import com.mobileappdam.solicitudes.document.Solicitud;
 import com.mobileappdam.solicitudes.dto.CrearSolicitudRequest;
 import com.mobileappdam.solicitudes.dto.EditarSolicitudRequest;
@@ -22,26 +24,41 @@ public class SolicitudService {
         this.repository = repository;
     }
 
-    public SolicitudResponse crear(CrearSolicitudRequest entrada) {
+    public SolicitudResponse crear(Identidad usuario, CrearSolicitudRequest entrada) {
+        usuario.exigirRol(Rol.CLIENTE);
         String id = new ObjectId().toHexString();
         String codigo = "SOL-" + id.toUpperCase(Locale.ROOT);
-        var solicitud = Solicitud.nueva(id, codigo, entrada.clienteId().strip(), entrada.servicioId().strip(),
+        var solicitud = Solicitud.nueva(id, codigo, usuario.id(), entrada.servicioId().strip(),
                 entrada.titulo().strip(), entrada.descripcion().strip(), entrada.categoria().strip(), ahora());
         return SolicitudResponse.desde(repository.insert(solicitud));
     }
 
-    public List<SolicitudResponse> listar() {
-        return repository.findByEliminadaEnIsNullOrderByFechaCreacionDesc()
-                .stream().map(SolicitudResponse::desde).toList();
+    public List<SolicitudResponse> listar(Identidad usuario) {
+        var solicitudes = switch (usuario.rol()) {
+            case ADMINISTRADOR -> repository.findByEliminadaEnIsNullOrderByFechaCreacionDesc();
+            case CLIENTE -> repository.findByClienteIdAndEliminadaEnIsNullOrderByFechaCreacionDesc(usuario.id());
+            case TECNICO -> repository.findByTecnicoIdAndEliminadaEnIsNullOrderByFechaCreacionDesc(usuario.id());
+        };
+        return solicitudes.stream().map(SolicitudResponse::desde).toList();
     }
 
-    public SolicitudResponse consultar(String id) {
-        return SolicitudResponse.desde(buscar(id));
-    }
-
-    public SolicitudResponse consultarPorCodigo(String codigo) {
-        return repository.findByCodigoAndEliminadaEnIsNull(codigo.strip().toUpperCase(Locale.ROOT))
+    public SolicitudResponse consultar(Identidad usuario, String id) {
+        return repository.findByIdAndEliminadaEnIsNull(id).filter(solicitud -> visiblePara(usuario, solicitud))
                 .map(SolicitudResponse::desde).orElseThrow(SolicitudService::noEncontrada);
+    }
+
+    public SolicitudResponse consultarPorCodigo(Identidad usuario, String codigo) {
+        return repository.findByCodigoAndEliminadaEnIsNull(codigo.strip().toUpperCase(Locale.ROOT))
+                .filter(solicitud -> visiblePara(usuario, solicitud))
+                .map(SolicitudResponse::desde).orElseThrow(SolicitudService::noEncontrada);
+    }
+
+    private static boolean visiblePara(Identidad usuario, Solicitud solicitud) {
+        return switch (usuario.rol()) {
+            case ADMINISTRADOR -> true;
+            case CLIENTE -> usuario.id().equals(solicitud.clienteId());
+            case TECNICO -> usuario.id().equals(solicitud.tecnicoId());
+        };
     }
 
     public SolicitudResponse editar(String id, EditarSolicitudRequest entrada) {

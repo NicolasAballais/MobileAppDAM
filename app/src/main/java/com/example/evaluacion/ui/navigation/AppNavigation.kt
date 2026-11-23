@@ -19,6 +19,8 @@ import com.example.evaluacion.ui.solicitud.SolicitudFormScreen
 import com.example.evaluacion.ui.solicitud.SolicitudViewModel
 import com.example.evaluacion.ui.solicitud.SolicitudViewModelFactory
 import com.example.evaluacion.ui.qr.QrFormScreen
+import com.example.evaluacion.ui.post.PostScreen
+import com.example.evaluacion.ui.post.PostViewModel
 import android.widget.Toast
 import com.example.evaluacion.data.repository.EvidenciaRepository
 
@@ -98,6 +100,9 @@ fun AppNavigation() {
                             inclusive = true
                         }
                     }
+                },
+                onPosts = {
+                    navController.navigate("posts")
                 }
             )
         }
@@ -205,6 +210,14 @@ fun AppNavigation() {
                         }
                     }
                 }
+            )
+        }
+
+        composable(route = "posts") {
+            val postViewModel: PostViewModel = viewModel()
+            PostScreen(
+                viewModel = postViewModel,
+                onVolver = { navController.popBackStack() }
             )
         }
     }

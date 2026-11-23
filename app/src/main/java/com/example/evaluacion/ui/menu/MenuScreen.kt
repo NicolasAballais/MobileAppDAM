@@ -18,7 +18,8 @@ import androidx.compose.material3.TextButton
 fun MenuScreen(
     onSolicitudes: () -> Unit,
     onQrs:()-> Unit,
-    onCerrarSesion: () -> Unit
+    onCerrarSesion: () -> Unit,
+    onPosts: ()->Unit
 ) {
 
     Column(
@@ -57,7 +58,19 @@ fun MenuScreen(
                 text = "Consultar solicitud por QR"
             )
         }
+        //POSTS
+        Button(
+            onClick = onPosts,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 24.dp)
+        ) {
 
+            Text(
+                text = "Posts"
+            )
+        }
+        //CERRAR SESIÓN
         TextButton(
             onClick = onCerrarSesion,
             modifier = Modifier
@@ -69,6 +82,7 @@ fun MenuScreen(
                 text = "Cerrar sesión"
             )
         }
+
     }
 }
 

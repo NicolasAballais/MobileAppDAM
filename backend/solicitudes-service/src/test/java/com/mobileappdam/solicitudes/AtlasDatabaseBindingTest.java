@@ -49,4 +49,21 @@ class AtlasDatabaseBindingTest {
         assertEquals(new ObjectId(id), bson.get("_id"));
         assertEquals(solicitud, converter.read(Solicitud.class, bson));
     }
+
+    @Test
+    void conservaLaEvidenciaYElEventoDentroDelDocumento() {
+        var fecha = Instant.parse("2026-11-23T12:00:00Z");
+        var evidencia = new Solicitud.Evidencia(
+                "31da9a70-d8c5-46b5-af89-3b7a530caf12", "demo-cliente",
+                "foto.jpg", "image/jpeg", "0123456789abcdef01234567", fecha);
+        var solicitud = Solicitud.nueva("0123456789abcdef01234568", "SOL-PRUEBA", "demo-cliente", "demo-soporte",
+                "Prueba", "Diagnóstico", "Soporte", fecha).agregarEvidencia(evidencia);
+        var bson = new Document();
+
+        converter.write(solicitud, bson);
+        var recuperada = converter.read(Solicitud.class, bson);
+
+        assertEquals(evidencia, recuperada.evidencias().getFirst());
+        assertEquals(Solicitud.TipoEvento.EVIDENCIA_ADJUNTADA, recuperada.historial().getLast().tipo());
+    }
 }

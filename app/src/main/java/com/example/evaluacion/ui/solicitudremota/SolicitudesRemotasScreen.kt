@@ -1,8 +1,10 @@
 package com.example.evaluacion.ui.solicitudremota
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -26,37 +28,61 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.evaluacion.data.auth.RolUsuario
 import com.example.evaluacion.data.remote.backend.SolicitudResponse
+import com.example.evaluacion.ui.qr.MostrarQrSeguimiento
+import com.example.evaluacion.ui.qr.QrFormScreen
+import com.example.evaluacion.ui.qr.QrScanner
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SolicitudesRemotasScreen(viewModel: SolicitudesRemotasViewModel, onSalir: () -> Unit) {
+fun SolicitudesRemotasScreen(
+    viewModel: SolicitudesRemotasViewModel,
+    lectorQr: @Composable ((String) -> Unit) -> Unit = { QrScanner(onQrScanned = it) },
+    onSalir: () -> Unit
+) {
     val estado by viewModel.estado.collectAsStateWithLifecycle()
     val rol = viewModel.usuario.rol
     var filtrosAbiertos by rememberSaveable { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.alPasarASegundoPlano() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.alVolverAPrimerPlano() }
     val volver = {
-        if (!estado.guardando) {
+        if (!estado.guardando && !estado.capturandoFoto) {
             if (estado.vista == VistaRemota.LISTA) onSalir() else viewModel.volver()
         }
     }
     BackHandler(enabled = estado.vista != VistaRemota.LISTA, onBack = volver)
+    if (estado.vista == VistaRemota.QR) {
+        QrFormScreen(
+            onVolver = volver,
+            onConsultarSolicitud = viewModel::consultarQr,
+            remoto = true,
+            cargando = estado.cargando,
+            mensaje = estado.error?.mensaje,
+            lector = lectorQr
+        )
+        return
+    }
     val titulo = when (estado.vista) {
         VistaRemota.LISTA -> viewModel.usuario.rol.menuSolicitudesRemotas()
         VistaRemota.CREAR -> "Nueva solicitud en línea"
         VistaRemota.DETALLE -> "Detalle de solicitud"
+        VistaRemota.QR -> "Consultar solicitud remota por QR"
     }
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(titulo, style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = { TextButton(onClick = volver, enabled = !estado.guardando) { Text("Volver") } }
+                navigationIcon = {
+                    TextButton(onClick = volver, enabled = !estado.guardando && !estado.capturandoFoto) {
+                        Text("Volver")
+                    }
+                }
             )
         }
     ) { padding ->
@@ -71,6 +97,9 @@ fun SolicitudesRemotasScreen(viewModel: SolicitudesRemotasViewModel, onSalir: ()
             }
             when (estado.vista) {
                 VistaRemota.LISTA -> {
+                    TextButton(onClick = viewModel::abrirLectorQr, enabled = !estado.cargando) {
+                        Text("Consultar por QR")
+                    }
                     if (rol == RolUsuario.CLIENTE) {
                         Button(
                             onClick = viewModel::abrirCreacion,
@@ -98,6 +127,7 @@ fun SolicitudesRemotasScreen(viewModel: SolicitudesRemotasViewModel, onSalir: ()
                 }
                 VistaRemota.CREAR -> FormularioRemoto(estado, viewModel)
                 VistaRemota.DETALLE -> estado.detalle?.let { DetalleRemoto(it, estado, viewModel) }
+                VistaRemota.QR -> Unit
             }
         }
     }
@@ -157,12 +187,22 @@ private fun DetalleRemoto(
     estado: EstadoSolicitudesRemotas,
     viewModel: SolicitudesRemotasViewModel
 ) {
+    val context = LocalContext.current
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(solicitud.titulo, style = MaterialTheme.typography.headlineSmall)
         Text("Código: ${solicitud.codigo}")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MostrarQrSeguimiento(solicitud.codigo)
+            TextButton(onClick = {
+                val compartir = Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, solicitud.codigo)
+                context.startActivity(Intent.createChooser(compartir, "Compartir código"))
+            }) { Text("Compartir código") }
+        }
         EstadoYPrioridad(solicitud)
         HorizontalDivider()
         Text(solicitud.descripcion)
@@ -172,6 +212,7 @@ private fun DetalleRemoto(
         Text("Cliente: ${estado.nombreUsuario(solicitud.clienteId)}")
         Text("Técnico: ${estado.nombreUsuario(solicitud.tecnicoId) ?: "Sin asignar"}")
         GestionDetalleRemoto(solicitud, estado, viewModel)
+        EvidenciasRemotas(solicitud, estado, viewModel)
         HistorialRemoto(solicitud, estado)
     }
 }

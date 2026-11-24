@@ -10,7 +10,10 @@ import com.example.evaluacion.data.remote.backend.UsuariosApi
 import com.example.evaluacion.data.repository.AutenticacionRepository
 import com.example.evaluacion.data.repository.ErrorAutenticacion
 import com.example.evaluacion.data.repository.FalloAutenticacion
+import com.google.gson.JsonSyntaxException
 import java.io.IOException
+import java.security.GeneralSecurityException
+import java.security.ProviderException
 import kotlinx.coroutines.runBlocking
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.*
@@ -146,6 +149,98 @@ class AutenticacionRepositoryTest {
         assertNull(repository.autorizacionPara(activa))
     }
 
+    @Test
+    fun elAlmacenamientoInseguroRevocaElTokenYNoActivaLaSesion() = runBlocking {
+        val posiblesFallos = listOf(
+            GeneralSecurityException("Almacén no disponible"),
+            IOException("Disco inaccesible"),
+            IllegalStateException("Almacén sin inicializar"),
+            ProviderException("Proveedor inaccesible")
+        )
+        for (fallo in posiblesFallos) {
+            almacen.falloAlGuardar = fallo
+            api.pasos.clear()
+
+            verificarError(FalloAutenticacion.ALMACENAMIENTO) { repository.iniciar("prueba", "entrada ficticia") }
+
+            assertNull(almacen.sesion)
+            assertEquals(listOf("iniciar", "perfil", "cerrar"), api.pasos)
+        }
+    }
+
+    @Test
+    fun distingueUnTokenInvalidoDeUnTipoDeSesionDesconocido() = runBlocking {
+        api.tokenRespuesta = "token-malformado"
+        verificarError(FalloAutenticacion.SERVICIO) { repository.iniciar("prueba", "entrada ficticia") }
+        assertEquals(listOf("iniciar"), api.pasos)
+        assertNull(almacen.sesion)
+
+        api.tokenRespuesta = tokenPrueba
+        api.tipo = "Basic"
+        api.pasos.clear()
+        verificarError(FalloAutenticacion.SERVICIO) { repository.iniciar("prueba", "entrada ficticia") }
+        assertEquals(listOf("iniciar", "cerrar"), api.pasos)
+        assertNull(almacen.sesion)
+    }
+
+    @Test
+    fun unaSesionOlvidadaSeQuitaSoloDelAlmacenLocal() = runBlocking {
+        val activa = repository.iniciar("prueba", "entrada ficticia")
+        api.pasos.clear()
+
+        repository.olvidar()
+
+        assertNull(almacen.sesion)
+        assertNull(repository.autorizacionPara(activa))
+        assertNull(repository.restaurar())
+        assertTrue(api.pasos.isEmpty())
+    }
+
+    @Test
+    fun nuncaConstruyeUnaCabeceraConTokenCorruptoOYaVencido() = runBlocking {
+        var reloj = AHORA
+        val repo = AutenticacionRepository(api, almacen) { reloj }
+        val activa = repo.iniciar("prueba", "entrada ficticia")
+        val original = requireNotNull(almacen.sesion)
+
+        almacen.sesion = original.copy(token = "token-dañado")
+        assertNull(repo.autorizacionPara(activa))
+
+        almacen.sesion = original
+        reloj = activa.expiraEnMillis
+        assertNull(repo.autorizacionPara(activa))
+        assertEquals(listOf("iniciar", "perfil"), api.pasos)
+    }
+
+    @Test
+    fun unPerfilSinIdentidadONombreSeRechazaYRevocaLaSesionProvisional() = runBlocking {
+        val perfilesIncompletos = listOf(
+            UsuarioResponse(" ", "Persona de prueba", "CLIENTE"),
+            UsuarioResponse("prueba", null, "CLIENTE")
+        )
+        for (perfil in perfilesIncompletos) {
+            api.usuario = perfil
+            api.pasos.clear()
+
+            verificarError(FalloAutenticacion.SERVICIO) { repository.iniciar("prueba", "entrada ficticia") }
+
+            assertNull(almacen.sesion)
+            assertEquals(listOf("iniciar", "perfil", "cerrar"), api.pasos)
+        }
+    }
+
+    @Test
+    fun cuerpoInvalidoOConfiguracionAusenteSeDistinguenDeUnRechazoDeCredenciales() = runBlocking {
+        api.errorLogin = JsonSyntaxException("Cuerpo inválido")
+        verificarError(FalloAutenticacion.SERVICIO) { repository.iniciar("prueba", "entrada ficticia") }
+        assertEquals(listOf("iniciar"), api.pasos)
+        assertNull(almacen.sesion)
+
+        val sinApi = AutenticacionRepository(null, almacen) { AHORA }
+        verificarError(FalloAutenticacion.CONFIGURACION) { sinApi.iniciar("prueba", "entrada ficticia") }
+        assertEquals(listOf("iniciar"), api.pasos)
+    }
+
     private suspend fun verificarError(esperado: FalloAutenticacion, bloque: suspend () -> Unit) {
         try {
             bloque()
@@ -159,8 +254,12 @@ class AutenticacionRepositoryTest {
 
     private class AlmacenEnMemoria : AlmacenSesion {
         var sesion: SesionGuardada? = null
+        var falloAlGuardar: Exception? = null
         override fun leer() = sesion
-        override fun guardar(sesion: SesionGuardada) { this.sesion = sesion }
+        override fun guardar(sesion: SesionGuardada) {
+            falloAlGuardar?.let { throw it }
+            this.sesion = sesion
+        }
         override fun borrar() { sesion = null }
     }
 
@@ -168,6 +267,8 @@ class AutenticacionRepositoryTest {
         val pasos = mutableListOf<String>()
         var usuario = UsuarioResponse("prueba", "Persona de prueba", "CLIENTE")
         var fecha = "2025-01-01T00:30:00.123456Z"
+        var tokenRespuesta = tokenPrueba
+        var tipo = "Bearer"
         var errorLogin: Exception? = null
         var errorPerfil: Exception? = null
         var errorCierre: Exception? = null
@@ -176,7 +277,7 @@ class AutenticacionRepositoryTest {
             pasos.add("iniciar")
             errorLogin?.let { throw it }
             assertEquals("prueba", entrada.usuarioId)
-            return SesionResponse(tokenPrueba, "Bearer", fecha)
+            return SesionResponse(tokenRespuesta, tipo, fecha)
         }
 
         override suspend fun perfil(autorizacion: String): UsuarioResponse {

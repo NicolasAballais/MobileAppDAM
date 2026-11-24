@@ -39,4 +39,17 @@ class ValidacionesRemotasTest {
         assertNull(validarTexto(" ${"á".repeat(2000)} ", 2000))
         assertNotNull(validarTexto("á".repeat(2001), 2000))
     }
+
+    @Test
+    fun rechazaUnIdDeCatalogoFueraDelContratoAunqueLaCategoriaSeaValida() {
+        val idLargo = "s".repeat(65)
+        val borrador = BorradorRemoto("Equipo sin conexión", "Diagnóstico", idLargo)
+
+        val errores = borrador.validar(servicio.copy(id = idLargo))
+
+        assertNull(errores.titulo)
+        assertNull(errores.descripcion)
+        assertEquals("El servicio seleccionado tiene datos inválidos.", errores.servicio)
+        assertTrue(errores.hayErrores)
+    }
 }

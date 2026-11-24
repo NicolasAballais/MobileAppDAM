@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -26,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +43,11 @@ import androidx.compose.ui.draw.clipToBounds
 @Composable
 fun QrFormScreen(
     onVolver: () -> Unit,
-    onConsultarSolicitud: (String) -> Unit
+    onConsultarSolicitud: (String) -> Unit,
+    remoto: Boolean = false,
+    cargando: Boolean = false,
+    mensaje: String? = null,
+    lector: @Composable ((String) -> Unit) -> Unit = { QrScanner(onQrScanned = it) }
 ) {
 
     val context = LocalContext.current
@@ -50,7 +56,7 @@ fun QrFormScreen(
         mutableStateOf(false)
     }
 
-    var contenidoEscaneado by remember {
+    var contenidoEscaneado by rememberSaveable {
         mutableStateOf<String?>(null)
     }
 
@@ -97,7 +103,7 @@ fun QrFormScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text("Consultar solicitud por QR")
+                    Text(if (remoto) "Consultar solicitud remota por QR" else "Consultar solicitud por QR")
                 },
                 navigationIcon = {
                     TextButton(
@@ -119,6 +125,8 @@ fun QrFormScreen(
             verticalArrangement =
                 Arrangement.spacedBy(16.dp)
         ) {
+            if (cargando) LinearProgressIndicator(Modifier.fillMaxWidth())
+            mensaje?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
             when {
 
@@ -130,7 +138,8 @@ fun QrFormScreen(
                     )
 
                     Text(
-                        "El QR debe contener el código de una solicitud, por ejemplo SOL-ABC12345."
+                        if (remoto) "El QR debe contener SOL- y 24 caracteres hexadecimales."
+                        else "El QR debe contener el código de una solicitud, por ejemplo SOL-ABC12345."
                     )
 
                     Box(
@@ -141,14 +150,10 @@ fun QrFormScreen(
                         contentAlignment = Alignment.Center
                     ) {
 
-                        QrScanner(
-                            onQrScanned = { contenido ->
-                                contenidoEscaneado =
-                                    contenido.trim()
-
-                                escaneando = false
-                            }
-                        )
+                        lector { contenido ->
+                            contenidoEscaneado = contenido.trim()
+                            escaneando = false
+                        }
 
                         Surface(
                             modifier = Modifier.size(250.dp),
@@ -189,6 +194,7 @@ fun QrFormScreen(
                     }
 
                     Button(
+                        enabled = !cargando,
                         onClick = {
                             contenidoEscaneado?.let(
                                 onConsultarSolicitud
@@ -200,6 +206,7 @@ fun QrFormScreen(
                     }
 
                     Button(
+                        enabled = !cargando,
                         onClick = {
                             solicitarEscaneo()
                         },

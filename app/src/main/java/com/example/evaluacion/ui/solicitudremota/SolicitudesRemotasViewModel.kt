@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.evaluacion.data.auth.RolUsuario
 import com.example.evaluacion.data.auth.UsuarioAutenticado
 import com.example.evaluacion.data.remote.backend.AccionRemota
+import com.example.evaluacion.data.remote.backend.EstadoRemoto
+import com.example.evaluacion.data.remote.backend.EvidenciaResponse
 import com.example.evaluacion.data.remote.backend.FiltrosRemotos
 import com.example.evaluacion.data.remote.backend.PrioridadRemota
 import com.example.evaluacion.data.remote.backend.ServicioCatalogoResponse
@@ -14,7 +16,12 @@ import com.example.evaluacion.data.remote.backend.UsuarioResponse
 import com.example.evaluacion.data.repository.ErrorRemoto
 import com.example.evaluacion.data.repository.FalloRemoto
 import com.example.evaluacion.data.repository.SolicitudesRemotasRepository
+import com.example.evaluacion.ui.qr.esCodigoSeguimientoRemoto
+import java.io.File
+import java.io.IOException
+import java.util.Locale
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,8 +29,19 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.job
+import kotlinx.coroutines.withContext
 
-enum class VistaRemota { LISTA, CREAR, DETALLE }
+enum class VistaRemota { LISTA, CREAR, DETALLE, QR }
+
+data class FotoConsultada(val id: String, val contenido: ByteArray)
+
+internal fun SolicitudResponse.permiteAdjuntar(usuario: UsuarioAutenticado): Boolean = when (usuario.rol) {
+    RolUsuario.CLIENTE -> clienteId == usuario.id && estado in setOf(
+        EstadoRemoto.RECIBIDA, EstadoRemoto.EN_REVISION, EstadoRemoto.PENDIENTE_DE_INFORMACION
+    )
+    RolUsuario.TECNICO -> tecnicoId == usuario.id && estado == EstadoRemoto.EN_PROCESO
+    RolUsuario.ADMINISTRADOR -> false
+}
 
 data class EstadoSolicitudesRemotas(
     val vista: VistaRemota = VistaRemota.LISTA,
@@ -42,12 +60,16 @@ data class EstadoSolicitudesRemotas(
     val puedeReintentarConsulta: Boolean = false,
     val detallePorComprobar: Boolean = false,
     val detalleComprobado: Boolean = false,
-    val borradorPorComprobar: Boolean = false
+    val borradorPorComprobar: Boolean = false,
+    val capturandoFoto: Boolean = false,
+    val fotoPendiente: FotoPendiente? = null,
+    val fotoConsultada: FotoConsultada? = null
 )
 
 class SolicitudesRemotasViewModel(
     val usuario: UsuarioAutenticado,
     private val repository: SolicitudesRemotasRepository,
+    carpetaFotos: File? = null,
     private val onSesionInvalida: () -> Unit
 ) : ViewModel() {
     private val _estado = MutableStateFlow(EstadoSolicitudesRemotas())
@@ -57,6 +79,7 @@ class SolicitudesRemotasViewModel(
     private var reintentoConsulta: (() -> Unit)? = null
     private var estuvoEnSegundoPlano = false
     private var catalogoCargado = false
+    private val fotos = carpetaFotos?.let { BorradoresFotosRemotas(it, usuario.id) }
 
     init {
         cargarLista(FiltrosRemotos())
@@ -73,6 +96,34 @@ class SolicitudesRemotasViewModel(
             it.copy(vista = VistaRemota.DETALLE, detalleId = id, detalle = null, confirmacion = null)
         }
         cargarDetalle(id)
+    }
+
+    fun abrirLectorQr() {
+        if (ocupado() || _estado.value.vista != VistaRemota.LISTA) return
+        reintentoConsulta = null
+        _estado.update {
+            it.copy(vista = VistaRemota.QR, error = null, confirmacion = null, puedeReintentarConsulta = false)
+        }
+    }
+
+    fun consultarQr(texto: String) {
+        if (ocupado() || _estado.value.vista != VistaRemota.QR) return
+        val codigo = texto.trim().uppercase(Locale.ROOT)
+        if (!esCodigoSeguimientoRemoto(codigo)) {
+            reintentoConsulta = null
+            _estado.update {
+                it.copy(
+                    error = ErrorRemoto(FalloRemoto.INVALIDA, "El QR debe contener SOL- y 24 caracteres hexadecimales."),
+                    puedeReintentarConsulta = false
+                )
+            }
+            return
+        }
+        ejecutar(reintento = { consultarQr(codigo) }) {
+            val solicitud = repository.porCodigo(codigo)
+            actualizarSolicitud(solicitud) { it.copy(vista = VistaRemota.DETALLE, detalleId = solicitud.id) }
+            cargarCatalogoSiFalta(opcional = true)
+        }
     }
 
     fun abrirCreacion() {
@@ -133,6 +184,7 @@ class SolicitudesRemotasViewModel(
             VistaRemota.LISTA -> cargarLista(actual.filtros)
             VistaRemota.CREAR -> if (!actual.borradorPorComprobar) cargarCatalogo()
             VistaRemota.DETALLE -> actual.detalleId?.let(::cargarDetalle)
+            VistaRemota.QR -> Unit
         }
     }
 
@@ -146,20 +198,21 @@ class SolicitudesRemotasViewModel(
         when (actual.vista) {
             VistaRemota.CREAR -> if (actual.borradorPorComprobar) volver()
             VistaRemota.DETALLE -> if (actual.detallePorComprobar) actual.detalleId?.let(::cargarDetalle)
-            VistaRemota.LISTA -> Unit
+            VistaRemota.LISTA, VistaRemota.QR -> Unit
         }
     }
 
     fun volver() {
         val actual = _estado.value
-        if (actual.guardando || sesionInvalida || actual.vista == VistaRemota.LISTA) return
+        if (actual.guardando || actual.capturandoFoto || sesionInvalida || actual.vista == VistaRemota.LISTA) return
         val consulta = operacionActual
         operacionActual = null
         consulta?.cancel()
         _estado.update {
             it.copy(
                 vista = VistaRemota.LISTA, detalleId = null, detalle = null, error = null,
-                confirmacion = null, cargando = false, detallePorComprobar = false
+                confirmacion = null, cargando = false, detallePorComprobar = false,
+                fotoPendiente = null, fotoConsultada = null
             )
         }
         cargarLista(actual.filtros)
@@ -200,6 +253,78 @@ class SolicitudesRemotasViewModel(
             return
         }
         guardar(solicitud.id, operacion) { repository.comentar(solicitud.id, texto.trim()) }
+    }
+
+    fun prepararFoto(): File? {
+        val actual = _estado.value
+        val solicitud = actual.detalle ?: return null
+        if (ocupado() || actual.detallePorComprobar || actual.fotoPendiente != null || !solicitud.permiteAdjuntar(usuario)) {
+            return null
+        }
+        val borradores = fotos ?: return null
+        return try {
+            val foto = borradores.preparar(solicitud.id)
+            _estado.update { it.copy(capturandoFoto = true, fotoPendiente = foto, confirmacion = null, error = null) }
+            foto.archivo
+        } catch (_: IOException) {
+            informarErrorFoto("No se pudo preparar el archivo de la foto.")
+            null
+        }
+    }
+
+    fun completarFoto(exito: Boolean, mensajeError: String? = null) {
+        val actual = _estado.value
+        if (!actual.capturandoFoto) return
+        val foto = actual.fotoPendiente
+        if (exito && foto != null && foto.archivo.length() > 0) {
+            _estado.update { it.copy(capturandoFoto = false) }
+        } else {
+            foto?.archivo?.delete()
+            _estado.update { it.copy(capturandoFoto = false, fotoPendiente = null) }
+            (mensajeError ?: if (exito) "La cámara no guardó la foto." else null)?.let(::informarErrorFoto)
+        }
+    }
+
+    fun informarErrorFoto(mensaje: String) {
+        reintentoConsulta = null
+        _estado.update {
+            it.copy(error = ErrorRemoto(FalloRemoto.INVALIDA, mensaje), puedeReintentarConsulta = false)
+        }
+    }
+
+    fun descartarFoto() {
+        if (ocupado()) return
+        val foto = _estado.value.fotoPendiente ?: return
+        if (!foto.archivo.delete() && foto.archivo.exists()) {
+            informarErrorFoto("No se pudo descartar la foto del borrador.")
+            return
+        }
+        _estado.update { it.copy(fotoPendiente = null) }
+    }
+
+    fun subirFoto() {
+        val actual = _estado.value
+        val solicitud = actual.detalle ?: return
+        val foto = actual.fotoPendiente ?: return
+        if (ocupado() || actual.detallePorComprobar || !solicitud.permiteAdjuntar(usuario)) return
+        ejecutar(solicitudId = solicitud.id, escritura = true) {
+            val guardada = repository.adjuntarEvidencia(solicitud.id, foto.id, foto.archivo)
+            actualizarSolicitud(guardada) { it.copy(confirmacion = "Foto adjuntada.") }
+        }
+    }
+
+    fun verFoto(evidencia: EvidenciaResponse) {
+        val solicitud = _estado.value.detalle ?: return
+        if (ocupado() || evidencia !in solicitud.evidencias) return
+        ejecutar(reintento = { verFoto(evidencia) }) {
+            _estado.update { it.copy(fotoConsultada = null) }
+            val contenido = repository.descargarEvidencia(solicitud.id, evidencia.id)
+            _estado.update { it.copy(fotoConsultada = FotoConsultada(evidencia.id, contenido)) }
+        }
+    }
+
+    fun ocultarFoto() {
+        _estado.update { it.copy(fotoConsultada = null) }
     }
 
     fun transicionar(operacion: OperacionRemota, texto: String, categoria: String?) {
@@ -264,10 +389,19 @@ class SolicitudesRemotasViewModel(
         }
     }
 
-    private fun actualizarSolicitud(
+    private suspend fun actualizarSolicitud(
         solicitud: SolicitudResponse,
         cambiarVista: (EstadoSolicitudesRemotas) -> EstadoSolicitudesRemotas = { it }
     ) {
+        val pendiente = fotos?.let { borradores ->
+            withContext(Dispatchers.IO) {
+                val local = borradores.recuperar(solicitud.id)
+                if (local != null && solicitud.evidencias.any { it.id == local.id && it.autorId == usuario.id }) {
+                    local.archivo.delete()
+                    null
+                } else local
+            }
+        }
         _estado.update { actual ->
             val coincide = actual.filtros.incluye(solicitud)
             val estabaEnLista = actual.solicitudes.any { it.id == solicitud.id }
@@ -276,11 +410,19 @@ class SolicitudesRemotasViewModel(
                 estabaEnLista -> actual.solicitudes.map { if (it.id == solicitud.id) solicitud else it }
                 else -> (actual.solicitudes + solicitud).sortedByDescending { it.fechaCreacion }
             }
-            cambiarVista(actual.copy(detalle = solicitud, solicitudes = lista, detallePorComprobar = false))
+            val visible = actual.fotoConsultada?.takeIf { foto ->
+                actual.detalle?.id == solicitud.id && solicitud.evidencias.any { it.id == foto.id }
+            }
+            cambiarVista(
+                actual.copy(
+                    detalle = solicitud, solicitudes = lista, detallePorComprobar = false,
+                    fotoPendiente = pendiente, fotoConsultada = visible
+                )
+            )
         }
     }
 
-    private fun ocupado() = _estado.value.cargando || sesionInvalida
+    private fun ocupado() = _estado.value.cargando || _estado.value.capturandoFoto || sesionInvalida
 
     private fun ejecutar(
         solicitudId: String? = null,
@@ -313,6 +455,7 @@ class SolicitudesRemotasViewModel(
                     FalloRemoto.NO_ENCONTRADA -> _estado.update { actual ->
                         if (solicitudId == null) actual.copy(error = error) else actual.copy(
                             error = error, detalle = null, detallePorComprobar = false,
+                            fotoConsultada = null, fotoPendiente = null,
                             solicitudes = actual.solicitudes.filterNot { it.id == solicitudId }
                         )
                     }
@@ -342,4 +485,5 @@ class SolicitudesRemotasViewModel(
         }
         operacionActual?.start()
     }
+
 }

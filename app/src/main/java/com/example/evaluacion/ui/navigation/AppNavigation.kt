@@ -38,6 +38,7 @@ import com.example.evaluacion.ui.solicitudremota.SolicitudesRemotasScreen
 import com.example.evaluacion.ui.solicitudremota.SolicitudesRemotasViewModel
 import android.widget.Toast
 import com.example.evaluacion.data.repository.EvidenciaRepository
+import java.io.File
 
 @Composable
 fun AppNavigation() {
@@ -151,6 +152,7 @@ fun AppNavigation() {
                                 autorizacion = { autenticacion.autorizacionPara(sesion) },
                                 permisoRed = { AccesoRedDesarrollo.concedido(appContext) }
                             ),
+                            carpetaFotos = File(appContext.filesDir, "evidencias-remotas"),
                             onSesionInvalida = { loginViewModel.invalidarSesion(sesion) }
                         )
                     }

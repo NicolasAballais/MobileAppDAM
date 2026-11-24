@@ -11,13 +11,21 @@ import com.example.evaluacion.data.remote.backend.SolicitudesApi
 import com.example.evaluacion.data.remote.backend.TransicionRequest
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
+import java.io.File
 import java.io.IOException
 import java.net.ProtocolException
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import retrofit2.HttpException
+
+internal const val LIMITE_FOTO_REMOTA = 5L * 1024 * 1024
 
 enum class FalloRemoto(val mensaje: String) {
     INVALIDA("Revisa los datos ingresados e inténtalo nuevamente."),
@@ -44,6 +52,28 @@ class SolicitudesRemotasRepository(
     }
 
     suspend fun detalle(id: String) = solicitar(api, lectura = true) { detalle(it, id) }
+
+    suspend fun porCodigo(codigo: String) = solicitar(api, lectura = true) { porCodigo(it, codigo) }
+
+    suspend fun adjuntarEvidencia(id: String, evidenciaId: String, foto: File) = solicitar(api) { autorizacion ->
+        val longitud = withContext(Dispatchers.IO) { foto.length() }
+        if (longitud <= 0) throw ErrorRemoto(FalloRemoto.INVALIDA, "La foto ya no está disponible.")
+        if (longitud > LIMITE_FOTO_REMOTA) throw ErrorRemoto(FalloRemoto.INVALIDA, "La foto supera el límite de 5 MiB.")
+        val parte = MultipartBody.Part.createFormData("foto", "evidencia.jpg", foto.asRequestBody("image/jpeg".toMediaType()))
+        adjuntarEvidencia(autorizacion, id, evidenciaId, parte)
+    }
+
+    suspend fun descargarEvidencia(id: String, evidenciaId: String) = solicitar(api, lectura = true) { autorizacion ->
+        descargarEvidencia(autorizacion, id, evidenciaId).use { cuerpo ->
+            withContext(Dispatchers.IO) {
+                val fuente = cuerpo.source()
+                if (fuente.request(LIMITE_FOTO_REMOTA + 1)) {
+                    throw ErrorRemoto(FalloRemoto.SERVICIO, "La foto supera el límite de descarga.")
+                }
+                fuente.readByteArray()
+            }
+        }
+    }
 
     suspend fun servicios() = solicitar(catalogo, lectura = true) { servicios(it) }
 
@@ -84,15 +114,16 @@ class SolicitudesRemotasRepository(
             respuesta
         } catch (error: HttpException) {
             val fallo = when (error.code()) {
-                400 -> FalloRemoto.INVALIDA
+                400, 413 -> FalloRemoto.INVALIDA
                 401 -> FalloRemoto.SESION
                 403 -> FalloRemoto.PERMISO
                 404 -> FalloRemoto.NO_ENCONTRADA
                 409 -> FalloRemoto.CONFLICTO
                 else -> FalloRemoto.SERVICIO
             }
-            val detalle = when (fallo) {
-                FalloRemoto.INVALIDA, FalloRemoto.CONFLICTO -> detalleProblema(error)
+            val detalle = when {
+                error.code() == 413 -> "La foto supera el límite de 5 MiB."
+                fallo == FalloRemoto.INVALIDA || fallo == FalloRemoto.CONFLICTO -> detalleProblema(error)
                 else -> null
             }
             throw ErrorRemoto(fallo, detalle ?: fallo.mensaje)

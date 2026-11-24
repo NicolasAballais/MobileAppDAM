@@ -1,7 +1,9 @@
 package com.example.evaluacion
 
+import android.Manifest
 import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -12,12 +14,14 @@ import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.example.evaluacion.data.local.AppDatabase
 import com.example.evaluacion.data.local.EvidenciaEntity
 import com.example.evaluacion.data.local.SolicitudEntity
 import com.example.evaluacion.data.repository.EvidenciaRepository
 import com.example.evaluacion.data.repository.SolicitudRepository
 import com.example.evaluacion.ui.solicitud.SolicitudFormScreen
+import com.example.evaluacion.ui.qr.QrFormScreen
 import com.example.evaluacion.ui.solicitud.SolicitudUiState
 import com.example.evaluacion.ui.solicitud.SolicitudViewModel
 import com.example.evaluacion.ui.solicitud.SolicitudViewModelFactory
@@ -85,6 +89,37 @@ class SolicitudEvidenciasTest {
         assertFalse(temporal.exists())
         assertTrue(guardada.isFile)
         assertEquals(listOf(evidencia), database.evidenciaDao().obtenerPorSolicitud(evidencia.solicitudId))
+    }
+
+    @Test
+    fun lectorLocalConsultaCodigoDeOchoCaracteresEnRoom() = runBlocking {
+        val instrumentacion = InstrumentationRegistry.getInstrumentation()
+        instrumentacion.uiAutomation.grantRuntimePermission(
+            instrumentacion.targetContext.packageName, Manifest.permission.CAMERA
+        )
+        val solicitud = SolicitudEntity(
+            codigo = "SOL-A1B2C3D4", titulo = "Caso local", descripcion = "Descripción",
+            categoria = "Soporte", servicio = "Mantenimiento", fechaCreacion = 1L
+        )
+        database.solicitudDao().insertar(solicitud)
+        val (formulario) = crearFormulario()
+        val resultado = CompletableDeferred<SolicitudEntity?>()
+        compose.setContent {
+            EvaluacionTheme {
+                QrFormScreen(
+                    onVolver = {},
+                    onConsultarSolicitud = { codigo ->
+                        formulario.buscarSolicitudPorCodigo(codigo) { resultado.complete(it) }
+                    },
+                    lector = { leido ->
+                        LaunchedEffect(Unit) { leido(" sol-a1b2c3d4 ") }
+                    }
+                )
+            }
+        }
+        compose.onNodeWithText("Escanear código QR").performClick()
+        compose.onNodeWithText("Consultar solicitud").performClick()
+        assertEquals(solicitud.codigo, withTimeout(5_000) { resultado.await() }?.codigo)
     }
 
     @Test

@@ -88,6 +88,36 @@ Los datos permanecen disponibles después de cerrar y volver a ejecutar la aplic
 
 Para utilizar el lector QR en un emulador, la cámara del dispositivo virtual puede configurarse para utilizar la webcam del computador.
 
+### Inicio automático en Windows
+
+Cada integrante necesita Windows con PowerShell, un **JDK 25** con `JAVA_HOME` configurado antes de abrir Android Studio, el SDK del proyecto y un emulador Android. El Gradle Wrapper descarga Gradle y las dependencias en el primer uso. Se requiere Internet y acceso ya autorizado al mismo clúster Atlas del equipo. El proyecto usa la base `mobileappdam_009d` y los datos existentes.
+
+**Una vez por usuario y computador**, abre PowerShell en la raíz del repositorio y ejecuta:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Configurar-Atlas.ps1
+```
+
+Pega la URI privada en el prompt protegido. Windows DPAPI la cifra para tu usuario en `%LOCALAPPDATA%\MobileAppDAM\atlas.dpapi`. Repite el mismo comando si cambia la URI. El archivo es local a tu perfil y se configura desde cero en el otro computador.
+
+**En Android Studio**, abre o sincroniza el proyecto, verifica que `app` esté en la variante **debug**, elige el emulador y selecciona **MobileAppDAM — Android + Backend (Debug)**. Al pulsar **Run ▶**, la tarea `:prepararBackendLocal` reutiliza los servicios disponibles y prepara los que falten en 8081 y 8082. Al terminar la tarea, Android Studio instala y abre la app. El siguiente Run repite la comprobación con la credencial ya guardada.
+
+Si la configuración compartida no aparece después de sincronizar, agrega **Run Gradle task** con `:prepararBackendLocal` antes de la tarea de Android en una configuración Android App para `Evaluacion.app`. También puedes preparar ambos servicios con un solo comando y pulsar **Run** en la configuración tradicional:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Iniciar-Backend.ps1
+```
+
+La comprobación de los procesos nuevos incluye un ping a MongoDB. Las instancias iniciadas con una versión anterior se reconocen por el proceso Java y su ruta protegida. Su diagnóstico de Atlas queda disponible cuando se actualicen y se inicien con la automatización.
+
+Al terminar las operaciones de la app, usa este comando para cerrar los servicios iniciados por la automatización. Los servicios arrancados manualmente se cierran con **Ctrl+C** en sus terminales originales. Para aplicar una URI nueva en procesos ya activos, vuelve a iniciarlos después de cerrarlos.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Iniciar-Backend.ps1 -Detener
+```
+
+Para compartir el arranque, versiona `.run/`, los scripts, `build.gradle.kts`, el código de disponibilidad del backend y la documentación. Mantén el directorio `%LOCALAPPDATA%\MobileAppDAM` en cada computador. El archivo DPAPI y los registros de proceso se generan allí.
+
 ## Flujo principal
 
 Inicia sesión por ID y abre la opción de solicitudes en línea de tu perfil. El Cliente también puede abrir la gestión local y consultar solicitudes locales por QR. Los tres perfiles tienen acceso a Posts.
@@ -96,7 +126,7 @@ Inicia sesión por ID y abre la opción de solicitudes en línea de tu perfil. E
 
 Ejecuta las escrituras de este circuito con autorización sobre los datos de demostración de Atlas.
 
-1. Desde `backend/`, arranca `usuarios-service` y `solicitudes-service` en terminales separadas con la misma base `mobileappdam_009d`. Usa el prompt protegido y los comandos de arranque del [README del backend](backend/README.md#compilar-y-arrancar).
+1. Prepara los dos servicios con el [inicio automático en Windows](#inicio-automático-en-windows). El [README del backend](backend/README.md#compilar-y-arrancar) conserva el procedimiento manual.
 2. Ejecuta la variante `debug` en Android Emulator. La app conecta a `10.0.2.2:8081` para sesión, catálogo y directorio, y a `10.0.2.2:8082` para solicitudes. En Android 17, concede el permiso de red local cuando se solicite.
 3. Ingresa con `demo-cliente` y su contraseña ya aprovisionada. En **Solicitudes en línea** → **Crear solicitud**, elige un servicio, ingresa título y descripción y envía. Anota el código del detalle en estado **Recibida**. Vuelve al menú y cierra sesión.
 4. Ingresa con `demo-administrador`. En **Gestionar solicitudes en línea**, localiza el mismo código. Puedes usar **Filtros** para elegir cliente, estado, prioridad o técnico. Abre el detalle, pulsa **Revisar y clasificar**, confirma la categoría, cambia la prioridad y elige el técnico en **Asignar técnico**. El estado pasa a **Asignada**.
@@ -108,7 +138,17 @@ El dispositivo guarda el token y su vencimiento cifrados mediante Android Keysto
 
 El permiso de red local y la excepción HTTP se declaran en `src/debug` y la excepción se limita a `10.0.2.2`. Los orígenes de release se configuran con las propiedades Gradle `usuariosReleaseBaseUrl` y `solicitudesReleaseBaseUrl`, usando URLs HTTPS sin credenciales. JSONPlaceholder conserva su cliente Retrofit independiente.
 
-En esta etapa, la creación remota usa la categoría del servicio seleccionado. El administrador puede reclasificarla en la revisión. El detalle y las respuestas de escritura incluyen el historial y los comentarios. Las evidencias fotográficas y la consulta QR siguen perteneciendo al flujo local.
+La creación remota usa la categoría del servicio seleccionado y el administrador puede reclasificarla en la revisión. El detalle y las respuestas de escritura incluyen historial, comentarios y metadatos de las fotos.
+
+### Demostrar fotos y QR remotos
+
+1. Con autorización para trabajar sobre una solicitud de demostración, abre su detalle con el Cliente titular en **Recibida**, **En revisión** o **Pendiente de información**. Pulsa **Tomar foto**, captura una imagen ficticia y pulsa **Subir foto**.
+2. Desde otra sesión autorizada, abre la misma solicitud y pulsa **Ver foto** en **Evidencias fotográficas**. Cuando el Técnico asignado tenga el caso **En proceso**, puede tomar y subir otra foto desde su detalle.
+3. En el detalle de una solicitud nueva o existente, pulsa **Mostrar QR**. Android genera la imagen a partir del código de seguimiento. **Compartir QR** envía un PNG y **Compartir código** envía el código en texto plano.
+4. Abre el PNG en otro dispositivo o en una pantalla frente a la webcam configurada como cámara del emulador. Desde el listado remoto, pulsa **Consultar por QR**, **Escanear código QR** y luego **Consultar solicitud**. El detalle se abre si el perfil tiene acceso. Para un código desconocido o ajeno, el lector muestra un error y permite escanear de nuevo.
+5. Para comprobar el QR local, abre **Consultar solicitud local por QR** en el menú Cliente y usa el código de 8 caracteres de una solicitud de Room.
+
+Los borradores de fotos remotas quedan separados por sesión de usuario y solicitud dentro de `filesDir/evidencias-remotas`. Si se interrumpe la subida, comprueba el estado desde el detalle. El borrador conserva su identificador y queda disponible para reintentar si el servidor todavía no lo registró.
 
 ## Datos utilizados
 

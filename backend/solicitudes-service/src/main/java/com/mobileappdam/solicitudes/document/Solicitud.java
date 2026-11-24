@@ -70,7 +70,19 @@ public record Solicitud(
     public enum TipoEvento {
         CREADA, EDITADA, BAJA_LOGICA, REVISADA, PRIORIDAD_CAMBIADA, ASIGNACION, REASIGNACION,
         TRABAJO_INICIADO, AVANCE_REGISTRADO, RESOLUCION_PROPUESTA, CIERRE_CONFIRMADO,
-        CIERRE_ADMINISTRATIVO, REABIERTA, INFORMACION_SOLICITADA, INFORMACION_RESPONDIDA, CANCELACION
+        CIERRE_ADMINISTRATIVO, REABIERTA, INFORMACION_SOLICITADA, INFORMACION_RESPONDIDA, CANCELACION,
+        EVIDENCIA_ADJUNTADA
+    }
+
+    public Solicitud agregarEvidencia(Evidencia evidencia) {
+        var fotos = new ArrayList<>(evidencias);
+        fotos.add(evidencia);
+        var eventos = new ArrayList<>(historial);
+        eventos.add(new Evento(UUID.randomUUID().toString(), evidencia.autorId(), TipoEvento.EVIDENCIA_ADJUNTADA,
+                estado, estado, evidencia.nombre(), evidencia.fecha()));
+        return new Solicitud(id, codigo, clienteId, tecnicoId, servicioId, titulo, descripcion, categoria,
+                estado, prioridad, fechaCreacion, evidencia.fecha(), eliminadaEn, List.copyOf(eventos),
+                comentarios, List.copyOf(fotos), version);
     }
 
     public record Evento(

@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+    jacoco
 }
 
 val usuariosDebugBaseUrl = providers.gradleProperty("usuariosDebugBaseUrl")
@@ -66,6 +67,34 @@ android {
     }
 }
 
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
+}
+
+jacoco {
+    toolVersion = "0.8.16"
+}
+
+tasks.register<JacocoReport>("coberturaLogicaDebug") {
+    group = "verification"
+    description = "Genera la cobertura JaCoCo de la lógica Kotlin con las pruebas unitarias debug."
+    dependsOn("testDebugUnitTest")
+    executionData(layout.buildDirectory.file("jacoco/testDebugUnitTest.exec"))
+    // Bytecode Kotlin de la variante debug del compilador integrado de AGP.
+    classDirectories.setFrom(fileTree(layout.buildDirectory.dir("intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes")) {
+        include("**/data/repository/**", "**/ui/**/*ViewModel.class", "**/ui/**/*ViewModel\$*.class", "**/ui/**/*ViewModelKt*.class")
+        include("**/BorradorRemoto*", "**/ErroresBorrador*", "**/ValidacionesRemotasKt*")
+        include("**/data/remote/backend/FiltrosRemotos*.class", "**/ui/solicitud/SolicitudUiState*.class")
+        include("**/OperacionRemota*", "**/OperacionesRemotasKt*", "**/CategoriaSolicitud*")
+        include("**/BorradoresFotosRemotas*", "**/FotoPendiente*")
+    })
+    sourceDirectories.setFrom(layout.projectDirectory.dir("src/main/java"))
+    reports {
+        html.required = true
+        xml.required = true
+    }
+}
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
@@ -99,12 +128,20 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    implementation("com.google.zxing:core:3.5.4")
 
     // Retrofit y Gson Converter
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")
 
     testImplementation(libs.junit)
+    testImplementation(platform("org.junit:junit-bom:5.14.3"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testImplementation("io.kotest:kotest-runner-junit5-jvm:6.0.7")
+    testImplementation("io.kotest:kotest-assertions-core-jvm:6.0.7")
+    testImplementation("io.mockk:mockk-jvm:1.14.9")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testRuntimeOnly("org.junit.vintage:junit-vintage-engine")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:1.10.2")
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

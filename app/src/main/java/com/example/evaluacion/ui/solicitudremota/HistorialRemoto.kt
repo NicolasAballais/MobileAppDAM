@@ -54,6 +54,7 @@ private fun etiquetaEvento(tipo: String) = when (tipo) {
     "REASIGNACION" -> "Reasignación de técnico"
     "TRABAJO_INICIADO" -> "Atención iniciada"
     "AVANCE_REGISTRADO" -> "Avance registrado"
+    "EVIDENCIA_ADJUNTADA" -> "Foto adjuntada"
     "RESOLUCION_PROPUESTA" -> "Resolución propuesta"
     "CIERRE_CONFIRMADO" -> "Cierre confirmado"
     "CIERRE_ADMINISTRATIVO" -> "Cierre administrativo"

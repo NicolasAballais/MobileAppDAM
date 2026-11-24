@@ -5,4 +5,8 @@
         name="evidencias"
         path="evidencias/" />
 
+    <files-path name="evidencias_remotas" path="evidencias-remotas/" />
+
+    <cache-path name="qr_compartidos" path="qr-compartidos/" />
+
 </paths>

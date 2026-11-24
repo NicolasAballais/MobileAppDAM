@@ -2,6 +2,8 @@
 
 Backend académico con dos aplicaciones Java 25 y Spring Boot 4.2.0. El build de este directorio tiene su propio Gradle Wrapper 9.6.0 y produce un JAR ejecutable por servicio. Los dos servidores escuchan en la interfaz local del PC. Consulta la [gestión de solicitudes de la Etapa 2B](docs/etapa-2b.md) para ver las transiciones, los filtros y el recorrido sobre una solicitud ficticia existente.
 
+En Windows, el [inicio automático de Android y backend](../README.md#inicio-automático-en-windows) prepara los servicios que falten. Las instrucciones de esta página también permiten arrancarlos manualmente.
+
 ## Conexión a Atlas
 
 Los dos servicios usan la base `mobileappdam_009d` del clúster Atlas preparado para el caso. Usa la cadena del usuario de base dedicado con `readWrite` limitado a esa base. Los servicios leen `spring.mongodb.uri` desde `MONGODB_URI` y fijan `spring.mongodb.database` a la base del caso. El arranque rechaza una configuración que seleccione otra base. La URI puede venir con la ruta `/mobileappdam_009d` o sin ruta de base.
@@ -145,3 +147,9 @@ Remove-Variable cliente,admin,tecnico,cabecera
 ```
 
 Las pruebas JUnit verifican el alcance entre clientes y técnicos, la validación de credenciales y la baja lógica con repositorios simulados. Para comprobar asignaciones, transiciones y avances, sigue el [recorrido de la Etapa 2B](docs/etapa-2b.md#verificación-manual-con-powershell).
+
+## Evidencias fotográficas remotas
+
+- `POST /api/v1/solicitudes/{id}/evidencias` recibe `multipart/form-data` con la parte `foto` y un UUID en `Idempotency-Key`. El Cliente titular puede adjuntar en `RECIBIDA`, `EN_REVISION` o `PENDIENTE_DE_INFORMACION`. El Técnico asignado puede adjuntar en `EN_PROCESO`. El servidor valida JPEG/PNG, 5 MiB y 25 megapíxeles como máximos. Devuelve la solicitud actualizada con el evento `EVIDENCIA_ADJUNTADA`. Reenviar el mismo UUID para esa solicitud y autor devuelve la evidencia ya registrada.
+- `GET /api/v1/solicitudes/{id}/evidencias/{evidenciaId}` entrega la imagen al Cliente titular, al Técnico asignado o al Administrador. Ambos endpoints requieren Bearer. La clave de GridFS permanece interna.
+- GridFS usa el bucket `evidencias` en `mobileappdam_009d` y crea `evidencias.files` y `evidencias.chunks` al usarse. Los metadatos y el evento se guardan juntos en `solicitudes`. Si una actualización pierde un conflicto de versión, se retira únicamente el archivo de ese intento. Si el resultado de la escritura es incierto, se conserva el archivo para evitar borrar una evidencia que pudo quedar vinculada.

@@ -16,8 +16,7 @@ sealed interface PostUiState {
     data object Error : PostUiState
 }
 
-class PostViewModel : ViewModel() {
-    private val repository = PostRepository()
+class PostViewModel(private val repository: PostRepository = PostRepository()) : ViewModel() {
     private val _uiState = MutableStateFlow<PostUiState>(PostUiState.Cargando)
     val uiState = _uiState.asStateFlow()
 

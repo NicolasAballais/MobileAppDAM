@@ -1,10 +1,6 @@
 package com.example.evaluacion.ui.solicitud
 
-import android.Manifest
-import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,8 +44,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.example.evaluacion.notification.NotificacionHelper
 import java.io.File
@@ -69,39 +63,11 @@ fun SolicitudFormScreen(
         mutableStateOf(false)
     }
 
-    val tomarFotoLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.TakePicture()
-        ) { exito ->
-            viewModel.completarCaptura(exito)
-        }
-
-    fun abrirCamara() {
-        val archivo = viewModel.prepararCaptura(File(context.filesDir, "evidencias")) ?: return
-        try {
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                archivo
-            )
-            tomarFotoLauncher.launch(uri)
-        } catch (error: RuntimeException) {
-            viewModel.completarCaptura(
-                exito = false,
-                mensajeError = "No se pudo abrir la cámara."
-            )
-        }
-    }
-
-    val permisoCamaraLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.RequestPermission()
-        ) { permitido ->
-
-            if (permitido) {
-                abrirCamara()
-            }
-        }
+    val abrirCamara = recordarCapturaFoto(
+        preparar = { viewModel.prepararCaptura(File(context.filesDir, "evidencias")) },
+        completar = { viewModel.completarCaptura(it) },
+        informarError = { viewModel.completarCaptura(exito = false, mensajeError = it) }
+    )
 
     val cerrarFormulario: () -> Unit = {
         if (viewModel.descartarBorrador()) onVolver()
@@ -472,30 +438,7 @@ fun SolicitudFormScreen(
 
             Button(
                 enabled = state.puedeEditar,
-                onClick = {
-
-                    val tienePermiso =
-                        ContextCompat
-                            .checkSelfPermission(
-                                context,
-                                Manifest.permission.CAMERA
-                            ) ==
-                                PackageManager
-                                    .PERMISSION_GRANTED
-
-
-                    if (tienePermiso) {
-
-                        abrirCamara()
-
-                    } else {
-
-                        permisoCamaraLauncher
-                            .launch(
-                                Manifest.permission.CAMERA
-                            )
-                    }
-                },
+                onClick = abrirCamara,
 
                 modifier =
                     Modifier.fillMaxWidth()

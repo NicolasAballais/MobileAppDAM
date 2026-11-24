@@ -1,6 +1,10 @@
 package com.example.evaluacion
 
+import android.Manifest
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -8,34 +12,44 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.example.evaluacion.data.auth.RolUsuario
 import com.example.evaluacion.data.auth.UsuarioAutenticado
 import com.example.evaluacion.data.remote.backend.CatalogoApi
 import com.example.evaluacion.data.remote.backend.EstadoRemoto
+import com.example.evaluacion.data.remote.backend.EvidenciaResponse
 import com.example.evaluacion.data.remote.backend.PrioridadRemota
 import com.example.evaluacion.data.remote.backend.ServicioCatalogoResponse
 import com.example.evaluacion.data.remote.backend.SolicitudResponse
 import com.example.evaluacion.data.remote.backend.SolicitudesApi
 import com.example.evaluacion.data.remote.backend.UsuarioResponse
 import com.example.evaluacion.data.repository.SolicitudesRemotasRepository
+import com.example.evaluacion.ui.qr.generarQrSeguimiento
+import com.example.evaluacion.ui.solicitudremota.BorradorRemoto
 import com.example.evaluacion.ui.solicitudremota.SolicitudesRemotasScreen
 import com.example.evaluacion.ui.solicitudremota.SolicitudesRemotasViewModel
 import com.example.evaluacion.ui.theme.EvaluacionTheme
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.UUID
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -60,10 +74,12 @@ class AsignacionTecnicoTest {
     private val almacen = ViewModelStore()
     private val api = ApiSimulada()
     private lateinit var viewModel: SolicitudesRemotasViewModel
+    private lateinit var carpetaFotos: File
 
     @After
     fun liberar() {
         compose.runOnUiThread { almacen.clear() }
+        if (::carpetaFotos.isInitialized) carpetaFotos.deleteRecursively()
     }
 
     @Test
@@ -206,6 +222,154 @@ class AsignacionTecnicoTest {
         compose.onNodeWithText("Categoría: Soporte anterior").assertIsDisplayed()
     }
 
+    @Test
+    fun qrRemotoAbreElDetalleDevueltoPorCodigo() {
+        val leido = leerQrConMlKit(generarQrSeguimiento(CODIGO))
+        assertEquals(CODIGO, leido)
+        mostrarPantalla(codigoEscaneado = leido)
+        esperarLista()
+        consultarCodigoEscaneado()
+        compose.waitUntil(5_000) {
+            val estado = viewModel.estado.value
+            estado.detalle?.codigo == CODIGO && !estado.cargando
+        }
+        compose.onNodeWithText("Código: $CODIGO").assertIsDisplayed()
+        compose.onNodeWithText("Compartir código").assertIsDisplayed()
+        assertEquals(listOf("Bearer ${ADMIN.id}"), api.qrAutorizaciones)
+        assertEquals(0, api.lecturasDetalle.get())
+        comprobarDialogoQr(CODIGO)
+    }
+
+    @Test
+    fun clientePuedeMostrarQrConElCodigoDeUnaSolicitudRecienCreada() {
+        mostrarPantalla(CLIENTE)
+        esperarLista()
+        compose.onNodeWithText("Crear solicitud").performClick()
+        compose.waitUntil(5_000) { viewModel.estado.value.catalogo.isNotEmpty() && !viewModel.estado.value.cargando }
+        compose.runOnIdle {
+            viewModel.cambiarBorrador(BorradorRemoto("Solicitud nueva", "Descripción de la solicitud", "srv-prueba"))
+            viewModel.crear()
+        }
+        compose.waitUntil(5_000) { viewModel.estado.value.detalle?.codigo == CODIGO_NUEVO }
+        comprobarDialogoQr(CODIGO_NUEVO)
+    }
+
+    @Test
+    fun qrAjenoMantieneElLectorYNoAbreUnDetalle() {
+        api.qrAjeno = true
+        mostrarPantalla(CLIENTE)
+        esperarLista()
+        consultarCodigoEscaneado()
+        compose.waitUntil(5_000) { viewModel.estado.value.error != null }
+        compose.onNodeWithText("La solicitud no existe o ya no está disponible para tu perfil.").assertIsDisplayed()
+        compose.onNodeWithText("Detalle de solicitud").assertDoesNotExist()
+    }
+
+    @Test
+    fun qrDesconocidoMuestraErrorYPermiteEscanearOtro() {
+        mostrarPantalla(CLIENTE, codigoEscaneado = CODIGO_NUEVO)
+        esperarLista()
+        consultarCodigoEscaneado()
+        compose.waitUntil(5_000) { viewModel.estado.value.error != null }
+        compose.onNodeWithText("La solicitud no existe o ya no está disponible para tu perfil.").assertIsDisplayed()
+        compose.onNodeWithText("Escanear otro código").assertIsEnabled()
+        compose.onNodeWithText("Detalle de solicitud").assertDoesNotExist()
+    }
+
+    private fun comprobarDialogoQr(codigo: String) {
+        compose.onNodeWithText("Mostrar QR").performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        enDialogo("Código QR").assertIsDisplayed()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithContentDescription("QR de seguimiento").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("QR de seguimiento").assertIsDisplayed()
+        enDialogo(codigo).assertIsDisplayed()
+        enDialogo("Compartir QR").assertIsEnabled()
+        enDialogo("Cerrar").performClick()
+    }
+
+    @Test
+    fun tecnicoAdjuntaYRecuperaFotoSinUsarArchivoLocalComoRespuesta() {
+        api.solicitud = api.solicitud.copy(estado = EstadoRemoto.EN_PROCESO, tecnicoId = TECNICO.id)
+        mostrarPantalla(TECNICO)
+        esperarLista()
+        abrirDetalle()
+        val archivo = simularCaptura()
+        compose.onNodeWithText("Subir foto").performScrollTo().performClick()
+        compose.waitUntil(5_000) { viewModel.estado.value.detalle?.evidencias?.size == 1 }
+        assertEquals(TECNICO.id, viewModel.estado.value.detalle?.evidencias?.single()?.autorId)
+        assertTrue(!archivo.exists())
+        compose.onNodeWithText("Ver foto.jpg").performScrollTo().performClick()
+        compose.waitUntil(5_000) { viewModel.estado.value.fotoConsultada != null }
+        assertTrue(requireNotNull(viewModel.estado.value.fotoConsultada).contenido.contentEquals(api.fotoRecibida))
+    }
+
+    @Test
+    fun clienteConservaFotoYReintentaConElMismoIdentificadorDespuesDeComprobar() {
+        api.fallarPrimeraFoto = true
+        mostrarPantalla(CLIENTE)
+        esperarLista()
+        abrirDetalle()
+        val archivo = simularCaptura()
+        compose.onNodeWithText("Subir foto").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            viewModel.estado.value.detallePorComprobar && !viewModel.estado.value.cargando
+        }
+        assertTrue(archivo.isFile)
+        assertEquals(1, api.subidas.size)
+        compose.onNodeWithText("Subir foto").assertIsNotEnabled()
+        compose.onNodeWithText("Comprobar estado").performClick()
+        compose.waitUntil(5_000) {
+            !viewModel.estado.value.detallePorComprobar && !viewModel.estado.value.cargando
+        }
+        assertTrue(archivo.isFile)
+        compose.onNodeWithText("Subir foto").performScrollTo().performClick()
+        compose.waitUntil(5_000) { viewModel.estado.value.detalle?.evidencias?.size == 1 }
+        assertEquals(2, api.subidas.size)
+        assertEquals(1, api.subidas.distinct().size)
+        assertTrue(!archivo.exists())
+    }
+
+    @Test
+    fun clienteCompruebaFotoYaGuardadaSiSePierdeLaRespuesta() {
+        api.perderRespuestaFoto = true
+        mostrarPantalla(CLIENTE)
+        esperarLista()
+        abrirDetalle()
+        val archivo = simularCaptura()
+        compose.onNodeWithText("Subir foto").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            viewModel.estado.value.detallePorComprobar && !viewModel.estado.value.cargando
+        }
+        assertTrue(archivo.isFile)
+        compose.onNodeWithText("Comprobar estado").performClick()
+        compose.waitUntil(5_000) { viewModel.estado.value.detalle?.evidencias?.size == 1 }
+        assertEquals(1, api.subidas.size)
+        assertTrue(!archivo.exists())
+        compose.onNodeWithText("Subir foto").assertDoesNotExist()
+    }
+
+    private fun consultarCodigoEscaneado() {
+        val instrumentacion = InstrumentationRegistry.getInstrumentation()
+        instrumentacion.uiAutomation.grantRuntimePermission(
+            instrumentacion.targetContext.packageName, Manifest.permission.CAMERA
+        )
+        compose.onNodeWithText("Consultar por QR").performClick()
+        compose.onNodeWithText("Escanear código QR").performClick()
+        compose.onNodeWithText("Consultar solicitud").performClick()
+    }
+
+    private fun simularCaptura(): File = compose.runOnIdle {
+        val archivo = requireNotNull(viewModel.prepararFoto())
+        val imagen = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        archivo.outputStream().use { assertTrue(imagen.compress(Bitmap.CompressFormat.JPEG, 85, it)) }
+        imagen.recycle()
+        api.fotoRecibida = archivo.readBytes()
+        viewModel.completarFoto(exito = true)
+        archivo
+    }
+
     private fun confirmar() = enDialogo("Confirmar")
 
     private fun enDialogo(texto: String) = compose.onNode(hasAnyAncestor(isDialog()) and hasText(texto))
@@ -225,7 +389,8 @@ class AsignacionTecnicoTest {
         compose.onNodeWithText("Asignar técnico").performClick()
     }
 
-    private fun mostrarPantalla() {
+    private fun mostrarPantalla(usuario: UsuarioAutenticado = ADMIN, codigoEscaneado: String = " ${CODIGO.lowercase()} ") {
+        carpetaFotos = File(compose.activity.cacheDir, "evidencias-test-${UUID.randomUUID()}")
         val retrofit = Retrofit.Builder()
             .baseUrl("https://solicitudes.invalid/")
             .client(OkHttpClient.Builder().addInterceptor(api).build())
@@ -234,11 +399,11 @@ class AsignacionTecnicoTest {
         val repository = SolicitudesRemotasRepository(
             retrofit.create(SolicitudesApi::class.java),
             retrofit.create(CatalogoApi::class.java),
-            autorizacion = { "Bearer sesion-ficticia" }
+            autorizacion = { "Bearer ${usuario.id}" }
         )
         val factory = viewModelFactory {
             initializer {
-                SolicitudesRemotasViewModel(ADMIN, repository) { error("Sesión ficticia rechazada.") }
+                SolicitudesRemotasViewModel(usuario, repository, carpetaFotos) { error("Sesión ficticia rechazada.") }
             }
         }
         compose.runOnUiThread {
@@ -246,13 +411,22 @@ class AsignacionTecnicoTest {
         }
         compose.setContent {
             EvaluacionTheme {
-                SolicitudesRemotasScreen(viewModel, onSalir = {})
+                SolicitudesRemotasScreen(
+                    viewModel,
+                    lectorQr = { recibido ->
+                        LaunchedEffect(Unit) { recibido(codigoEscaneado) }
+                    },
+                    onSalir = {}
+                )
             }
         }
     }
 
     private fun esperarLista() {
-        compose.waitUntil(5_000) { viewModel.estado.value.directorio != null && !viewModel.estado.value.cargando }
+        compose.waitUntil(5_000) {
+            val estado = viewModel.estado.value
+            !estado.cargando && (viewModel.usuario.rol != RolUsuario.ADMINISTRADOR || estado.directorio != null)
+        }
     }
 
     private fun abrirDetalle() {
@@ -265,6 +439,12 @@ class AsignacionTecnicoTest {
         val lecturasLista = AtomicInteger()
         val lecturasDetalle = AtomicInteger()
         val lecturasCatalogo = AtomicInteger()
+        val qrAutorizaciones = CopyOnWriteArrayList<String>()
+        val subidas = CopyOnWriteArrayList<String>()
+        var qrAjeno = false
+        var fallarPrimeraFoto = false
+        var perderRespuestaFoto = false
+        @Volatile var fotoRecibida = byteArrayOf()
         var tecnicos = listOf(TECNICO_DEMO)
         var esperaRespuesta: CountDownLatch? = null
         var codigoAsignacion = 200
@@ -272,7 +452,7 @@ class AsignacionTecnicoTest {
         @Volatile var sinConexionLista = false
         private val gson = Gson()
         @Volatile var solicitud = SolicitudResponse(
-            ID, "SOL-PRUEBA-3C", "cliente-prueba", null, "srv-prueba", "Solicitud de prueba",
+            ID, CODIGO, CLIENTE.id, null, "srv-prueba", "Solicitud de prueba",
             "Descripción", "Soporte", EstadoRemoto.EN_REVISION, PrioridadRemota.ALTA,
             "2026-11-23T10:00:00Z", "2026-11-23T10:00:00Z", emptyList(), emptyList(), emptyList()
         )
@@ -289,10 +469,40 @@ class AsignacionTecnicoTest {
                 "GET" to "/api/v1/solicitudes" -> {
                     lecturasLista.incrementAndGet()
                     if (sinConexionLista) throw IOException("Listado sin conexión en la prueba.")
-                    listOf(solicitud)
+                    if (qrAjeno) emptyList() else listOf(solicitud)
+                }
+                "GET" to "/api/v1/solicitudes/por-codigo/$CODIGO" -> {
+                    qrAutorizaciones += requireNotNull(peticion.header("Authorization"))
+                    if (qrAjeno) codigo = 404
+                    if (qrAjeno) emptyMap<String, String>() else solicitud
+                }
+                "GET" to "/api/v1/solicitudes/por-codigo/$CODIGO_NUEVO" -> {
+                    codigo = 404
+                    emptyMap<String, String>()
+                }
+                "POST" to "/api/v1/solicitudes" -> {
+                    codigo = 201
+                    solicitud.copy(id = "sol-nueva", codigo = CODIGO_NUEVO, estado = EstadoRemoto.RECIBIDA)
                 }
                 "GET" to "/api/v1/solicitudes/$ID" -> {
                     lecturasDetalle.incrementAndGet()
+                    solicitud
+                }
+                "POST" to "/api/v1/solicitudes/$ID/evidencias" -> {
+                    val clave = requireNotNull(peticion.header("Idempotency-Key"))
+                    subidas += clave
+                    val cuerpo = Buffer()
+                    requireNotNull(peticion.body).writeTo(cuerpo)
+                    assertTrue(cuerpo.readUtf8().contains("name=\"foto\""))
+                    if (fallarPrimeraFoto && subidas.size == 1) throw IOException("Subida interrumpida.")
+                    if (solicitud.evidencias.none { it.id == clave }) {
+                        val autor = peticion.header("Authorization")?.removePrefix("Bearer ")
+                        solicitud = solicitud.copy(
+                            evidencias = solicitud.evidencias +
+                                EvidenciaResponse(clave, autor, "foto.jpg", "image/jpeg", solicitud.fechaCreacion)
+                        )
+                    }
+                    if (perderRespuestaFoto && subidas.size == 1) throw IOException("Respuesta de subida perdida.")
                     solicitud
                 }
                 "PUT" to "/api/v1/solicitudes/$ID/asignacion" -> {
@@ -312,7 +522,16 @@ class AsignacionTecnicoTest {
                         mapOf("detail" to CONFLICTO)
                     }
                 }
-                else -> error("Petición inesperada en la prueba.")
+                else -> {
+                    val foto = solicitud.evidencias.singleOrNull()
+                    if (foto != null && peticion.method == "GET" &&
+                        peticion.url.encodedPath == "/api/v1/solicitudes/$ID/evidencias/${foto.id}"
+                    ) {
+                        return Response.Builder().request(peticion).protocol(Protocol.HTTP_1_1).code(200)
+                            .message("Foto simulada").body(fotoRecibida.toResponseBody("image/jpeg".toMediaType())).build()
+                    }
+                    error("Petición inesperada en la prueba.")
+                }
             }
             return Response.Builder().request(peticion).protocol(Protocol.HTTP_1_1).code(codigo)
                 .message("Respuesta simulada")
@@ -322,8 +541,12 @@ class AsignacionTecnicoTest {
 
     private companion object {
         const val ID = "sol-3c"
+        const val CODIGO = "SOL-0123456789ABCDEF01234567"
+        const val CODIGO_NUEVO = "SOL-ABCDEFABCDEFABCDEFABCDEF"
         const val CONFLICTO = "La solicitud cambió en el servidor simulado."
         val ADMIN = UsuarioAutenticado("admin-prueba", "Admin de prueba", RolUsuario.ADMINISTRADOR)
+        val CLIENTE = UsuarioAutenticado("cliente-prueba", "Cliente de prueba", RolUsuario.CLIENTE)
+        val TECNICO = UsuarioAutenticado("demo-tecnico", "Técnico de prueba", RolUsuario.TECNICO)
         val TECNICO_DEMO = UsuarioResponse("demo-tecnico", "Técnico Demo", "TECNICO")
     }
 }

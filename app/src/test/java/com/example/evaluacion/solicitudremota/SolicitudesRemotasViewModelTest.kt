@@ -21,6 +21,7 @@ import com.example.evaluacion.data.remote.backend.TransicionRequest
 import com.example.evaluacion.data.remote.backend.UsuarioResponse
 import com.example.evaluacion.data.repository.FalloRemoto
 import com.example.evaluacion.data.repository.SolicitudesRemotasRepository
+import com.example.evaluacion.ui.solicitud.CategoriaSolicitud
 import com.example.evaluacion.ui.solicitudremota.BorradorRemoto
 import com.example.evaluacion.ui.solicitudremota.OperacionRemota
 import com.example.evaluacion.ui.solicitudremota.SolicitudesRemotasViewModel
@@ -35,6 +36,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import okhttp3.MultipartBody
+import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -304,13 +307,152 @@ class SolicitudesRemotasViewModelTest {
         assertFalse(vm.estado.value.puedeReintentarConsulta)
     }
 
+    @Test
+    fun consultaRemotaRechazaUnCodigoLocalAntesDeLlamarALaApi() = runTest {
+        val vm = modelo(CLIENTE)
+        runCurrent()
+        vm.abrirLectorQr()
+
+        vm.consultarQr("SOL-ABC12345")
+        runCurrent()
+
+        assertEquals(VistaRemota.QR, vm.estado.value.vista)
+        assertEquals(FalloRemoto.INVALIDA, vm.estado.value.error?.fallo)
+        assertNull(vm.estado.value.detalle)
+        assertEquals(0, api.lecturasPorCodigo)
+    }
+
+    @Test
+    fun unQrAutorizadoAbreElDetalleAunqueElCatalogoOpcionalFalle() = runTest {
+        val codigo = "SOL-ABCDEF0123456789ABCDEF01"
+        val remota = api.solicitudBase(RECIBIDA).copy(codigo = codigo)
+        api.solicitud = remota
+        api.errorCatalogo = errorHttp(503)
+        val vm = modelo(CLIENTE)
+        runCurrent()
+        vm.abrirLectorQr()
+        vm.regresarDeSegundoPlano()
+        vm.comprobarResultado()
+        assertEquals(VistaRemota.QR, vm.estado.value.vista)
+        assertEquals(0, api.lecturasPorCodigo)
+
+        vm.consultarQr("  ${codigo.lowercase()}  ")
+        runCurrent()
+
+        assertEquals(VistaRemota.DETALLE, vm.estado.value.vista)
+        assertEquals(remota, vm.estado.value.detalle)
+        assertTrue(vm.estado.value.catalogo.isEmpty())
+        assertNull(vm.estado.value.error)
+        assertEquals(1, api.lecturasPorCodigo)
+
+        api.errorCatalogo = null
+        vm.regresarDeSegundoPlano()
+        runCurrent()
+        assertEquals(listOf(api.servicio), vm.estado.value.catalogo)
+        assertEquals(1, api.lecturasDetalle)
+    }
+
+    @Test
+    fun alReanudarUnAltaRecuperaElCatalogoYConservaElFormulario() = runTest {
+        api.errorCatalogo = errorHttp(503)
+        val vm = modelo(CLIENTE)
+        runCurrent()
+        vm.abrirCreacion()
+        runCurrent()
+        vm.cambiarBorrador(borrador)
+        assertTrue(vm.estado.value.puedeReintentarConsulta)
+
+        api.errorCatalogo = null
+        vm.regresarDeSegundoPlano()
+        runCurrent()
+        vm.regresarDeSegundoPlano()
+        runCurrent()
+
+        assertEquals(VistaRemota.CREAR, vm.estado.value.vista)
+        assertEquals(borrador, vm.estado.value.borrador)
+        assertEquals(listOf(api.servicio), vm.estado.value.catalogo)
+        assertEquals(2, api.lecturasCatalogo)
+    }
+
+    @Test
+    fun actualizarElDirectorioSoloCorrespondeAlAdministradorYPermiteReasignar() = runTest {
+        api.solicitud = api.solicitudBase(EN_PROCESO, "asignado-anterior")
+        val tecnicoNuevo = UsuarioResponse(TECNICO.id, TECNICO.nombre, RolUsuario.TECNICO.name)
+        api.directorioDisponible = emptyList()
+        val admin = modelo(ADMIN)
+        runCurrent()
+        assertTrue(admin.estado.value.directorio.orEmpty().isEmpty())
+        admin.abrirCreacion()
+        assertEquals(VistaRemota.LISTA, admin.estado.value.vista)
+
+        val cliente = modelo(CLIENTE)
+        runCurrent()
+        cliente.cargarDirectorio()
+        runCurrent()
+        assertEquals(1, api.lecturasDirectorio)
+
+        api.directorioDisponible = listOf(tecnicoNuevo)
+        admin.cargarDirectorio()
+        runCurrent()
+        assertEquals(listOf(tecnicoNuevo), admin.estado.value.directorio)
+        admin.abrirDetalle("sol-1")
+        runCurrent()
+        admin.asignar(TECNICO.id)
+        runCurrent()
+
+        assertEquals(TECNICO.id, admin.estado.value.detalle?.tecnicoId)
+        assertEquals(OperacionRemota.REASIGNAR.confirmacion, admin.estado.value.confirmacion)
+        assertEquals(2, api.lecturasDirectorio)
+    }
+
+    @Test
+    fun transicionRechazaCategoriaExcesivaYAceptaLaCategoriaDelProyecto() = runTest {
+        api.solicitud = api.solicitudBase(RECIBIDA)
+        val admin = modelo(ADMIN)
+        runCurrent()
+        admin.abrirDetalle("sol-1")
+        runCurrent()
+
+        admin.transicionar(OperacionRemota.REVISAR, "Diagnóstico", "A".repeat(81))
+        assertEquals(FalloRemoto.INVALIDA, admin.estado.value.error?.fallo)
+        assertEquals(0, api.escrituras)
+
+        val categoria = CategoriaSolicitud.INCIDENTE_TECNICO.nombre
+        admin.transicionar(OperacionRemota.REVISAR, "Diagnóstico", " $categoria ")
+        runCurrent()
+
+        assertEquals(EN_REVISION, admin.estado.value.detalle?.estado)
+        assertEquals(categoria, admin.estado.value.detalle?.categoria)
+        assertEquals(1, api.escrituras)
+    }
+
+    @Test
+    fun tecnicoNoEnviaComentariosVaciosNiUnaResolucionSinTexto() = runTest {
+        api.solicitud = api.solicitudBase(EN_PROCESO, TECNICO.id)
+        val vm = modelo(TECNICO)
+        runCurrent()
+        vm.abrirDetalle("sol-1")
+        runCurrent()
+
+        vm.comentar("  ")
+        assertEquals(FalloRemoto.INVALIDA, vm.estado.value.error?.fallo)
+        vm.transicionar(OperacionRemota.RESOLVER, " ", null)
+        runCurrent()
+
+        assertEquals(FalloRemoto.INVALIDA, vm.estado.value.error?.fallo)
+        assertEquals(0, api.escrituras)
+        assertEquals(EN_PROCESO, vm.estado.value.detalle?.estado)
+        assertTrue(vm.estado.value.detalle!!.comentarios.isEmpty())
+    }
+
     private fun SolicitudesRemotasViewModel.regresarDeSegundoPlano() {
         alPasarASegundoPlano()
         alVolverAPrimerPlano()
     }
 
     private fun modelo(usuario: UsuarioAutenticado, invalidar: () -> Unit = {}) = SolicitudesRemotasViewModel(
-        usuario, SolicitudesRemotasRepository(api, api, autorizacion = { "Bearer ${usuario.id}" }), invalidar
+        usuario, SolicitudesRemotasRepository(api, api, autorizacion = { "Bearer ${usuario.id}" }),
+        onSesionInvalida = invalidar
     )
 
     private class ApiSimulada : SolicitudesApi, CatalogoApi {
@@ -319,10 +461,14 @@ class SolicitudesRemotasViewModelTest {
         val filtrosConsultados = mutableListOf<FiltrosRemotos>()
         var solicitud: SolicitudResponse? = null
         var error: Exception? = null
+        var errorCatalogo: Exception? = null
         var escrituras = 0
         var intentosDeAlta = 0
         var lecturasDetalle = 0
+        var lecturasPorCodigo = 0
         var lecturasCatalogo = 0
+        var lecturasDirectorio = 0
+        var directorioDisponible = listOf(CLIENTE, TECNICO).map { UsuarioResponse(it.id, it.nombre, it.rol.name) }
         var bloqueoDetalle: CompletableDeferred<Unit>? = null
 
         override suspend fun listar(
@@ -349,14 +495,28 @@ class SolicitudesRemotasViewModelTest {
             return solicitud?.takeIf { it.id == id && visible(it, autorizacion) } ?: throw errorHttp(404)
         }
 
+        override suspend fun porCodigo(autorizacion: String, codigo: String): SolicitudResponse {
+            lecturasPorCodigo++
+            return solicitud?.takeIf { it.codigo == codigo && visible(it, autorizacion) } ?: throw errorHttp(404)
+        }
+
+        override suspend fun adjuntarEvidencia(
+            autorizacion: String, id: String, evidenciaId: String, foto: MultipartBody.Part
+        ): SolicitudResponse = error("La subida se prueba con Retrofit simulado en el emulador.")
+
+        override suspend fun descargarEvidencia(autorizacion: String, id: String, evidenciaId: String): ResponseBody =
+            error("La descarga se prueba con Retrofit simulado en el emulador.")
+
         override suspend fun servicios(autorizacion: String): List<ServicioCatalogoResponse> {
             lecturasCatalogo++
+            errorCatalogo?.let { throw it }
             return listOf(servicio)
         }
 
         override suspend fun directorio(autorizacion: String): List<UsuarioResponse> {
             assertEquals("Bearer ${ADMIN.id}", autorizacion)
-            return listOf(CLIENTE, TECNICO).map { UsuarioResponse(it.id, it.nombre, it.rol.name) }
+            lecturasDirectorio++
+            return directorioDisponible
         }
 
         override suspend fun crear(autorizacion: String, entrada: CrearSolicitudRequest): SolicitudResponse {

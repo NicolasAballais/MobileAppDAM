@@ -15,11 +15,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.TextButton
 import com.example.evaluacion.data.auth.RolUsuario
 import com.example.evaluacion.data.auth.UsuarioAutenticado
+import com.example.evaluacion.ui.solicitudremota.menuSolicitudesRemotas
 
 @Composable
 fun MenuScreen(
     usuario: UsuarioAutenticado,
     cerrandoSesion: Boolean,
+    onSolicitudesRemotas: () -> Unit,
     onSolicitudes: () -> Unit,
     onQrs:()-> Unit,
     onCerrarSesion: () -> Unit,
@@ -43,6 +45,14 @@ fun MenuScreen(
             text = "${usuario.nombre} · ${usuario.rol.etiqueta}",
             modifier = Modifier.padding(top = 8.dp)
         )
+
+        Button(
+            onClick = onSolicitudesRemotas,
+            enabled = !cerrandoSesion,
+            modifier = Modifier.fillMaxWidth().padding(top = 24.dp)
+        ) {
+            Text(usuario.rol.menuSolicitudesRemotas())
+        }
 
         if (usuario.rol == RolUsuario.CLIENTE) {
             Button(

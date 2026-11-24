@@ -96,6 +96,16 @@ class LoginViewModel(private val repository: AutenticacionRepository) : ViewMode
         vencimiento?.cancel()
         vencimiento = viewModelScope.launch {
             delay((sesion.expiraEnMillis - System.currentTimeMillis()).coerceAtLeast(0))
+            invalidarSesion(sesion)
+        }
+    }
+
+    fun invalidarSesion(sesion: SesionActiva) {
+        val actual = _estado.value
+        if (actual.sesion !== sesion || actual.cerrando || actual.cargando) return
+        vencimiento?.cancel()
+        _estado.value = actual.copy(cargando = true)
+        viewModelScope.launch {
             repository.olvidar()
             _estado.value = EstadoLogin(mensaje = FalloAutenticacion.EXPIRADA.mensaje)
         }

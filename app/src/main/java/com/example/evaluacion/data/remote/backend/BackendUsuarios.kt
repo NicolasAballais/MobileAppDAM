@@ -6,7 +6,7 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
 object BackendUsuarios {
-    val api: UsuariosApi? by lazy {
+    private val retrofit: Retrofit? by lazy {
         val url = BuildConfig.USUARIOS_BASE_URL
         if (url.isEmpty()) {
             null
@@ -20,7 +20,9 @@ object BackendUsuarios {
                 .client(cliente)
                 .addConverterFactory(GsonConverterFactory.create())
                 .build()
-                .create(UsuariosApi::class.java)
         }
     }
+
+    val api: UsuariosApi? by lazy { retrofit?.create(UsuariosApi::class.java) }
+    val catalogo: CatalogoApi? by lazy { retrofit?.create(CatalogoApi::class.java) }
 }

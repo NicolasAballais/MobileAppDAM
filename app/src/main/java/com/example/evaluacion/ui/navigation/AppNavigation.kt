@@ -19,9 +19,11 @@ import com.example.evaluacion.BuildConfig
 import com.example.evaluacion.data.auth.AlmacenSesionCifrado
 import com.example.evaluacion.data.auth.RolUsuario
 import com.example.evaluacion.data.remote.backend.AccesoRedDesarrollo
+import com.example.evaluacion.data.remote.backend.BackendSolicitudes
 import com.example.evaluacion.data.remote.backend.BackendUsuarios
 import com.example.evaluacion.data.repository.AutenticacionRepository
 import com.example.evaluacion.data.repository.SolicitudRepository
+import com.example.evaluacion.data.repository.SolicitudesRemotasRepository
 import com.example.evaluacion.ui.login.LoginScreen
 import com.example.evaluacion.ui.login.LoginViewModel
 import com.example.evaluacion.ui.menu.MenuScreen
@@ -32,6 +34,8 @@ import com.example.evaluacion.ui.solicitud.SolicitudViewModelFactory
 import com.example.evaluacion.ui.qr.QrFormScreen
 import com.example.evaluacion.ui.post.PostScreen
 import com.example.evaluacion.ui.post.PostViewModel
+import com.example.evaluacion.ui.solicitudremota.SolicitudesRemotasScreen
+import com.example.evaluacion.ui.solicitudremota.SolicitudesRemotasViewModel
 import android.widget.Toast
 import com.example.evaluacion.data.repository.EvidenciaRepository
 
@@ -43,17 +47,16 @@ fun AppNavigation() {
 
     val context = LocalContext.current
     val appContext = context.applicationContext
-    val loginFactory = remember(appContext) {
+    val autenticacion = remember(appContext) {
+        AutenticacionRepository(
+            BackendUsuarios.api,
+            AlmacenSesionCifrado(appContext, BuildConfig.USUARIOS_BASE_URL),
+            permisoRed = { AccesoRedDesarrollo.concedido(appContext) }
+        )
+    }
+    val loginFactory = remember(autenticacion) {
         viewModelFactory {
-            initializer {
-                LoginViewModel(
-                    AutenticacionRepository(
-                        BackendUsuarios.api,
-                        AlmacenSesionCifrado(appContext, BuildConfig.USUARIOS_BASE_URL),
-                        permisoRed = { AccesoRedDesarrollo.concedido(appContext) }
-                    )
-                )
-            }
+            initializer { LoginViewModel(autenticacion) }
         }
     }
     val loginViewModel: LoginViewModel = viewModel(factory = loginFactory)
@@ -121,6 +124,7 @@ fun AppNavigation() {
             MenuScreen(
                 usuario = usuario,
                 cerrandoSesion = estadoLogin.cerrando,
+                onSolicitudesRemotas = { navController.navigate("solicitudes_remotas") },
                 onSolicitudes = {
                     navController.navigate("solicitudes")
                 },
@@ -132,6 +136,29 @@ fun AppNavigation() {
                     navController.navigate("posts")
                 }
             )
+        }
+
+        composable(route = "solicitudes_remotas") { entrada ->
+            val sesion = estadoLogin.sesion ?: return@composable
+            val remotasFactory = remember(sesion, autenticacion, loginViewModel) {
+                viewModelFactory {
+                    initializer {
+                        SolicitudesRemotasViewModel(
+                            sesion.usuario,
+                            SolicitudesRemotasRepository(
+                                BackendSolicitudes.api,
+                                BackendUsuarios.catalogo,
+                                autorizacion = { autenticacion.autorizacionPara(sesion) },
+                                permisoRed = { AccesoRedDesarrollo.concedido(appContext) }
+                            ),
+                            onSesionInvalida = { loginViewModel.invalidarSesion(sesion) }
+                        )
+                    }
+                }
+            }
+            val remotasViewModel: SolicitudesRemotasViewModel =
+                viewModel(viewModelStoreOwner = entrada, factory = remotasFactory)
+            SolicitudesRemotasScreen(remotasViewModel) { navController.popBackStack() }
         }
 
         // -------------------------

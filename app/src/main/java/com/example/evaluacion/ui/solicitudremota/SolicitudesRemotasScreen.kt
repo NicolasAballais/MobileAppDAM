@@ -1,0 +1,186 @@
+package com.example.evaluacion.ui.solicitudremota
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.evaluacion.data.auth.RolUsuario
+import com.example.evaluacion.data.remote.backend.SolicitudResponse
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SolicitudesRemotasScreen(viewModel: SolicitudesRemotasViewModel, onSalir: () -> Unit) {
+    val estado by viewModel.estado.collectAsStateWithLifecycle()
+    val rol = viewModel.usuario.rol
+    var filtrosAbiertos by rememberSaveable { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.alPasarASegundoPlano() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.alVolverAPrimerPlano() }
+    val volver = {
+        if (!estado.guardando) {
+            if (estado.vista == VistaRemota.LISTA) onSalir() else viewModel.volver()
+        }
+    }
+    BackHandler(enabled = estado.vista != VistaRemota.LISTA, onBack = volver)
+    val titulo = when (estado.vista) {
+        VistaRemota.LISTA -> viewModel.usuario.rol.menuSolicitudesRemotas()
+        VistaRemota.CREAR -> "Nueva solicitud en línea"
+        VistaRemota.DETALLE -> "Detalle de solicitud"
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(titulo, style = MaterialTheme.typography.titleMedium) },
+                navigationIcon = { TextButton(onClick = volver, enabled = !estado.guardando) { Text("Volver") } }
+            )
+        }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+            if (estado.cargando) LinearProgressIndicator(Modifier.fillMaxWidth())
+            estado.error?.let {
+                Text(it.mensaje, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp))
+            }
+            RecuperacionRemota(estado, viewModel)
+            estado.confirmacion?.let {
+                Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 8.dp))
+            }
+            when (estado.vista) {
+                VistaRemota.LISTA -> {
+                    if (rol == RolUsuario.CLIENTE) {
+                        Button(
+                            onClick = viewModel::abrirCreacion,
+                            enabled = !estado.cargando && !estado.borradorPorComprobar,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        ) { Text("Crear solicitud") }
+                    }
+                    if (rol == RolUsuario.ADMINISTRADOR) {
+                        TextButton(onClick = { filtrosAbiertos = true }, enabled = !estado.cargando) {
+                            Text("Filtros")
+                        }
+                        val filtros = estado.filtros
+                        val activos = listOfNotNull(
+                            estado.nombreUsuario(filtros.clienteId),
+                            filtros.estado?.etiqueta,
+                            filtros.prioridad?.let { "Prioridad ${it.etiqueta}" },
+                            estado.nombreUsuario(filtros.tecnicoId)
+                        )
+                        if (activos.isNotEmpty()) {
+                            Text(activos.joinToString(" · "), modifier = Modifier.padding(bottom = 8.dp))
+                        }
+                        if (filtrosAbiertos) FiltrosRemotosDialog(estado, viewModel) { filtrosAbiertos = false }
+                    }
+                    ListaRemota(estado, rol, viewModel::abrirDetalle)
+                }
+                VistaRemota.CREAR -> FormularioRemoto(estado, viewModel)
+                VistaRemota.DETALLE -> estado.detalle?.let { DetalleRemoto(it, estado, viewModel) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RecuperacionRemota(estado: EstadoSolicitudesRemotas, viewModel: SolicitudesRemotasViewModel) {
+    if (estado.cargando || estado.error == null) return
+    when {
+        estado.puedeReintentarConsulta ->
+            TextButton(onClick = viewModel::reintentarConsulta) { Text("Reintentar") }
+        estado.vista == VistaRemota.CREAR && estado.borradorPorComprobar ->
+            TextButton(onClick = viewModel::comprobarResultado) { Text("Comprobar en el listado") }
+        estado.detallePorComprobar ->
+            TextButton(onClick = viewModel::comprobarResultado) { Text("Comprobar estado") }
+    }
+}
+
+fun RolUsuario.menuSolicitudesRemotas(): String = when (this) {
+    RolUsuario.CLIENTE -> "Solicitudes en línea"
+    RolUsuario.ADMINISTRADOR -> "Gestionar solicitudes en línea"
+    RolUsuario.TECNICO -> "Mis casos asignados"
+}
+
+@Composable
+private fun ListaRemota(
+    estado: EstadoSolicitudesRemotas,
+    rol: RolUsuario,
+    abrirDetalle: (String) -> Unit
+) {
+    if (!estado.cargando && estado.error == null && estado.solicitudes.isEmpty()) {
+        Text("No hay solicitudes para mostrar.", modifier = Modifier.padding(vertical = 16.dp))
+    }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(estado.solicitudes, key = SolicitudResponse::id) { solicitud ->
+            Card(
+                onClick = { abrirDetalle(solicitud.id) },
+                enabled = !estado.cargando,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(solicitud.titulo, style = MaterialTheme.typography.titleMedium)
+                    Text(solicitud.codigo)
+                    EstadoYPrioridad(solicitud)
+                    if (rol == RolUsuario.ADMINISTRADOR) {
+                        Text("Cliente: ${estado.nombreUsuario(solicitud.clienteId)}")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetalleRemoto(
+    solicitud: SolicitudResponse,
+    estado: EstadoSolicitudesRemotas,
+    viewModel: SolicitudesRemotasViewModel
+) {
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(solicitud.titulo, style = MaterialTheme.typography.headlineSmall)
+        Text("Código: ${solicitud.codigo}")
+        EstadoYPrioridad(solicitud)
+        HorizontalDivider()
+        Text(solicitud.descripcion)
+        Text("Categoría: ${solicitud.categoria}")
+        val servicio = estado.catalogo.firstOrNull { it.id == solicitud.servicioId }
+        Text("Servicio: ${servicio?.nombre ?: solicitud.servicioId}")
+        Text("Cliente: ${estado.nombreUsuario(solicitud.clienteId)}")
+        Text("Técnico: ${estado.nombreUsuario(solicitud.tecnicoId) ?: "Sin asignar"}")
+        GestionDetalleRemoto(solicitud, estado, viewModel)
+        HistorialRemoto(solicitud, estado)
+    }
+}
+
+@Composable
+private fun EstadoYPrioridad(solicitud: SolicitudResponse) {
+    Text(
+        "${solicitud.estado.etiqueta} · Prioridad ${solicitud.prioridad.etiqueta}",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary
+    )
+}

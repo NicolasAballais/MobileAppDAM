@@ -76,6 +76,14 @@ class AutenticacionRepository(
 
     suspend fun olvidar() = withContext(Dispatchers.IO) { almacen.borrar() }
 
+    suspend fun autorizacionPara(activa: SesionActiva): String? = withContext(Dispatchers.IO) {
+        val guardada = almacen.leer() ?: return@withContext null
+        if (guardada.expiraEnMillis != activa.expiraEnMillis || guardada.expiraEnMillis <= ahora() ||
+            !TOKEN.matches(guardada.token)
+        ) return@withContext null
+        "Bearer ${guardada.token}"
+    }
+
     private suspend fun confirmar(guardada: SesionGuardada): SesionActiva {
         comprobarVigencia(guardada)
         val perfil = solicitar(FalloAutenticacion.EXPIRADA) {

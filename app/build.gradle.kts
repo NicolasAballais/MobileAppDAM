@@ -9,21 +9,20 @@ plugins {
 val usuariosDebugBaseUrl = providers.gradleProperty("usuariosDebugBaseUrl")
     .orElse("http://10.0.2.2:8081/").get()
 val usuariosReleaseBaseUrl = providers.gradleProperty("usuariosReleaseBaseUrl").orElse("").get()
+val solicitudesReleaseBaseUrl = providers.gradleProperty("solicitudesReleaseBaseUrl").orElse("").get()
 
-fun urlUsuarios(valor: String, desarrollo: Boolean): String {
+fun urlBackend(valor: String, desarrollo: Boolean): String {
     if (valor.isEmpty() && !desarrollo) return "\"\""
     val uri = try {
         URI(valor)
-    } catch (_: IllegalArgumentException) {
-        throw GradleException("La URL de usuarios tiene un formato inválido.")
     } catch (_: java.net.URISyntaxException) {
-        throw GradleException("La URL de usuarios tiene un formato inválido.")
+        throw GradleException("La URL del backend tiene un formato inválido.")
     }
     val esquemaValido = if (desarrollo) uri.scheme == "http" && uri.host == "10.0.2.2"
         else uri.scheme == "https" && uri.host != null
     require(esquemaValido && uri.userInfo == null && uri.rawQuery == null &&
             uri.rawFragment == null && uri.rawPath in setOf("", "/")) {
-        "La URL de usuarios debe indicar solo el origen del servicio. Release requiere HTTPS."
+        "La URL del backend debe indicar solo el origen del servicio. Release requiere HTTPS."
     }
     return "\"" + valor.trimEnd('/') + "/\""
 }
@@ -46,10 +45,12 @@ android {
 
     buildTypes {
         debug {
-            buildConfigField("String", "USUARIOS_BASE_URL", urlUsuarios(usuariosDebugBaseUrl, true))
+            buildConfigField("String", "USUARIOS_BASE_URL", urlBackend(usuariosDebugBaseUrl, true))
+            buildConfigField("String", "SOLICITUDES_BASE_URL", urlBackend("http://10.0.2.2:8082/", true))
         }
         release {
-            buildConfigField("String", "USUARIOS_BASE_URL", urlUsuarios(usuariosReleaseBaseUrl, false))
+            buildConfigField("String", "USUARIOS_BASE_URL", urlBackend(usuariosReleaseBaseUrl, false))
+            buildConfigField("String", "SOLICITUDES_BASE_URL", urlBackend(solicitudesReleaseBaseUrl, false))
             optimization {
                 enable = false
             }
@@ -104,6 +105,7 @@ dependencies {
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")
 
     testImplementation(libs.junit)
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:1.10.2")
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

@@ -137,6 +137,15 @@ class AutenticacionRepositoryTest {
         assertFalse(LoginRequest("prueba", entrada).toString().contains(entrada))
     }
 
+    @Test
+    fun autorizaSolicitudesConLaSesionGuardadaVigente() = runBlocking {
+        val activa = repository.iniciar("prueba", "entrada ficticia")
+        assertTrue(repository.autorizacionPara(activa) == "Bearer $tokenPrueba")
+        assertNull(repository.autorizacionPara(activa.copy(expiraEnMillis = AHORA)))
+        almacen.sesion = null
+        assertNull(repository.autorizacionPara(activa))
+    }
+
     private suspend fun verificarError(esperado: FalloAutenticacion, bloque: suspend () -> Unit) {
         try {
             bloque()

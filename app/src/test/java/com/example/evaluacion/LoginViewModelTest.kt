@@ -44,7 +44,7 @@ class LoginViewModelTest {
 
         viewModel.iniciarSesion(" ", "ñ".repeat(37))
 
-        assertEquals("Ingresa el ID de usuario.", viewModel.estado.value.usuarioError)
+        assertEquals("Ingresa tu nombre de usuario.", viewModel.estado.value.usuarioError)
         assertEquals("La contraseña supera el límite de 72 bytes.", viewModel.estado.value.claveError)
         coVerify(exactly = 0) { repository.iniciar(any(), any()) }
     }

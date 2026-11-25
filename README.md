@@ -79,18 +79,24 @@ Los datos permanecen disponibles después de cerrar y volver a ejecutar la aplic
 
 ## Ejecución del proyecto
 
-1. Clonar el repositorio desde GitHub.
-2. Abrir el proyecto en Android Studio.
-3. Esperar la sincronización de Gradle.
-4. Configurar un emulador Android o conectar un dispositivo físico.
-5. Ejecutar la aplicación mediante Run.
-6. Autorizar los permisos de cámara y notificaciones cuando sean solicitados.
+En el segundo PC, clona `master` y abre la carpeta que contiene `settings.gradle.kts` en una versión de Android Studio compatible con Android Gradle Plugin 9.4.1.
+
+```powershell
+git clone --branch master https://github.com/NicolasAballais/MobileAppDAM.git
+cd MobileAppDAM
+```
+
+Instala el SDK de **Android 17 (API 37)**, Android SDK Platform-Tools, Android Emulator y una imagen de sistema desde SDK Manager. Android Studio crea `local.properties` con la ruta del SDK local. Si compilas antes de abrir el IDE, configura `ANDROID_HOME` con la ruta de ese SDK. Gradle se ejecuta con el wrapper del repositorio.
+
+Para el circuito con `10.0.2.2`, usa el **emulador** y sigue el inicio automático de la sección siguiente. Concede los permisos de red local, cámara y notificaciones cuando correspondan. Para instalar un APK de entrega en un teléfono físico, consulta [APK de entrega](#apk-de-entrega).
 
 Para utilizar el lector QR en un emulador, la cámara del dispositivo virtual puede configurarse para utilizar la webcam del computador.
 
 ### Inicio automático en Windows
 
-Cada integrante necesita Windows con PowerShell, un **JDK 25** con `JAVA_HOME` configurado antes de abrir Android Studio, el SDK del proyecto y un emulador Android. El Gradle Wrapper descarga Gradle y las dependencias en el primer uso. Se requiere Internet y acceso ya autorizado al mismo clúster Atlas del equipo. El proyecto usa la base `mobileappdam_009d` y los datos existentes.
+Cada integrante necesita Windows con PowerShell y un **JDK 25**. Configura `JAVA_HOME` antes de abrir Android Studio y selecciona ese JDK en la configuración de Gradle del IDE si hace falta. El primer uso del Gradle Wrapper requiere acceso HTTPS a Gradle, Google Maven y Maven Central. Si el JDK devuelve `PKIX` al descargar dependencias y Windows reconoce el certificado, consulta el [procedimiento con el almacén de confianza de Windows](backend/README.md#compilar-y-arrancar).
+
+Confirma que el segundo PC tenga acceso autorizado al mismo clúster Atlas. Solicita la URI y las contraseñas de demostración por el canal privado del equipo. Para la base `mobileappdam_009d`, usa las cuentas y datos ya aprovisionados. La sección de aprovisionamiento del backend se reserva para preparar una base nueva.
 
 **Una vez por usuario y computador**, abre PowerShell en la raíz del repositorio y ejecuta:
 
@@ -116,11 +122,37 @@ Al terminar las operaciones de la app, usa este comando para cerrar los servicio
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Iniciar-Backend.ps1 -Detener
 ```
 
-Para compartir el arranque, versiona `.run/`, los scripts, `build.gradle.kts`, el código de disponibilidad del backend y la documentación. Mantén el directorio `%LOCALAPPDATA%\MobileAppDAM` en cada computador. El archivo DPAPI y los registros de proceso se generan allí.
+La configuración `.run/`, los scripts y los wrappers están incluidos en `master`. Mantén el directorio `%LOCALAPPDATA%\MobileAppDAM` en cada computador. El archivo DPAPI y los registros de proceso se generan allí.
+
+## Compilar, probar y medir cobertura
+
+Ejecuta desde la raíz del repositorio. Para la suite instrumentada, enciende el emulador antes de lanzar Gradle. Las pruebas usan APIs simuladas, Room en memoria y archivos temporales.
+
+```powershell
+.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
+.\gradlew.bat :app:connectedDebugAndroidTest
+.\gradlew.bat :app:coberturaLogicaDebug
+.\gradlew.bat -p backend test bootJar
+```
+
+Gradle deja estos informes después de ejecutar cada suite.
+
+- Unitarias Android en `app/build/reports/tests/testDebugUnitTest/index.html`.
+- Instrumentadas en `app/build/reports/androidTests/connected/debug/index.html`.
+- JaCoCo en `app/build/reports/jacoco/coberturaLogicaDebug/html/index.html`.
+- Backend en `backend/usuarios-service/build/reports/tests/test/index.html` y `backend/solicitudes-service/build/reports/tests/test/index.html`.
+
+## APK de entrega
+
+Para un `release` con login y solicitudes remotas, configura `usuariosReleaseBaseUrl` y `solicitudesReleaseBaseUrl` en el `gradle.properties` de tu usuario de Gradle. Usa los orígenes HTTPS del equipo, accesibles desde el teléfono y con una cadena de certificados válida. Los servicios locales de la configuración debug escuchan en el PC. Con las propiedades de release vacías, Gradle puede compilar, pero la app queda sin orígenes para login y solicitudes.
+
+La tarea `:app:assembleRelease` produce un APK sin firmar en `app/build/outputs/apk/release/`. Para el APK de entrega, elige **Build → Generate Signed Bundle / APK → APK**, selecciona el módulo `app` y la variante `release`, y usa el almacén de claves autorizado para la entrega. Mantén el almacén fuera del repositorio e introduce sus credenciales en el asistente. Verifica el APK generado con `apksigner verify --verbose` de Android SDK Build-Tools y comprueba el login en el teléfono con los orígenes HTTPS definitivos.
 
 ## Flujo principal
 
 Inicia sesión por ID y abre la opción de solicitudes en línea de tu perfil. El Cliente también puede abrir la gestión local y consultar solicitudes locales por QR. Los tres perfiles tienen acceso a Posts.
+
+Antes de la defensa, abre **Posts** en el emulador y comprueba que muestra las publicaciones de JSONPlaceholder. Si Android informa `Trust anchor for certification path not found`, comprueba si el equipo usa inspección HTTPS de antivirus o de red. Ejecuta la demostración en un entorno donde Android reciba una cadena de certificados de confianza. El almacén de Windows del JDK se aplica a Gradle, mientras Android valida sus propias conexiones HTTPS.
 
 ### Demostrar el circuito remoto en el emulador
 

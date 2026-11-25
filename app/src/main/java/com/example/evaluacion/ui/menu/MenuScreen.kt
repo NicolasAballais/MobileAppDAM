@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -15,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.TextButton
 import com.example.evaluacion.data.auth.RolUsuario
 import com.example.evaluacion.data.auth.UsuarioAutenticado
-import com.example.evaluacion.ui.solicitudremota.menuSolicitudesRemotas
 
 @Composable
 fun MenuScreen(
@@ -25,12 +26,15 @@ fun MenuScreen(
     onSolicitudes: () -> Unit,
     onQrs:()-> Unit,
     onCerrarSesion: () -> Unit,
-    onPosts: ()->Unit
+    onPosts: ()->Unit,
+    onPerfil: () -> Unit,
+    onGestionUsuarios: () -> Unit
 ) {
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
@@ -51,7 +55,7 @@ fun MenuScreen(
             enabled = !cerrandoSesion,
             modifier = Modifier.fillMaxWidth().padding(top = 24.dp)
         ) {
-            Text(usuario.rol.menuSolicitudesRemotas())
+            Text("Solicitudes en línea")
         }
 
         if (usuario.rol == RolUsuario.CLIENTE) {
@@ -60,16 +64,22 @@ fun MenuScreen(
                 enabled = !cerrandoSesion,
                 modifier = Modifier.fillMaxWidth().padding(top = 24.dp)
             ) {
-                Text("Gestionar solicitudes locales")
+                Text("Solicitudes locales (Room) — Demostración")
             }
             Button(
                 onClick = onQrs,
                 enabled = !cerrandoSesion,
                 modifier = Modifier.fillMaxWidth().padding(top = 24.dp)
             ) {
-                Text("Consultar solicitud local por QR")
+                Text("Consultar solicitud local por QR (Room)")
             }
         }
+        if (usuario.rol == RolUsuario.ADMINISTRADOR) {
+            Button(onClick = onGestionUsuarios, enabled = !cerrandoSesion,
+                modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) { Text("Gestionar usuarios") }
+        }
+        Button(onClick = onPerfil, enabled = !cerrandoSesion,
+            modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) { Text("Mi perfil") }
         //POSTS
         Button(
             onClick = onPosts,
@@ -80,7 +90,7 @@ fun MenuScreen(
         ) {
 
             Text(
-                text = "Posts"
+                text = "API externa — Posts de demostración"
             )
         }
         //CERRAR SESIÓN

@@ -21,17 +21,23 @@ fun PostScreen(
     val estado = viewModel.uiState.collectAsStateWithLifecycle().value
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Listado de Posts") },
-                navigationIcon = {
-                    IconButton(onClick = onVolver) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Volver"
-                        )
+            Column {
+                TopAppBar(
+                    title = { Text("Listado de Posts") },
+                    navigationIcon = {
+                        IconButton(onClick = onVolver) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Volver"
+                            )
+                        }
                     }
-                }
-            )
+                )
+                Text(
+                    text = "Publicaciones ficticias obtenidas de JSONPlaceholder mediante Retrofit.",
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
         }
     ) { innerPadding ->
         Box(
@@ -72,6 +78,5 @@ fun PostScreen(
                 }
             }
         }
-
     }
 }

@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.mobileappdam.usuarios.controller.UsuariosCatalogoController;
+import com.mobileappdam.usuarios.config.Contrasenas;
 import com.mobileappdam.backend.seguridad.Identidad;
 import com.mobileappdam.backend.seguridad.Rol;
 import com.mobileappdam.backend.seguridad.Sesiones;
@@ -13,6 +14,7 @@ import com.mobileappdam.usuarios.document.Usuario;
 import com.mobileappdam.usuarios.repository.CatalogoRepository;
 import com.mobileappdam.usuarios.repository.UsuarioRepository;
 import com.mobileappdam.usuarios.service.UsuariosCatalogoService;
+import com.mobileappdam.usuarios.service.CuentasService;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,16 +22,18 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(UsuariosCatalogoController.class)
-@Import(UsuariosCatalogoService.class)
+@Import({UsuariosCatalogoService.class, CuentasService.class, Contrasenas.class})
 class UsuariosCatalogoControllerTest {
     @Autowired MockMvc mvc;
     @MockitoBean UsuarioRepository usuarios;
     @MockitoBean CatalogoRepository catalogo;
     @MockitoBean Sesiones sesiones;
+    @MockitoBean MongoTemplate mongo;
 
     @BeforeEach
     void simularSesiones() {
@@ -73,6 +77,8 @@ class UsuariosCatalogoControllerTest {
 
     @Test
     void perfilProvieneDeLaSesionYProtegeElDirectorio() throws Exception {
+        when(usuarios.findById("demo-cliente")).thenReturn(Optional.of(
+                new Usuario("demo-cliente", "Demo Cliente", Rol.CLIENTE, null)));
         mvc.perform(get("/api/v1/usuarios/me")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/servicios")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/usuarios/me").header("Authorization", "Bearer cliente-prueba")
@@ -83,6 +89,7 @@ class UsuariosCatalogoControllerTest {
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/usuarios/demo-administrador").header("Authorization", "Bearer cliente-prueba"))
                 .andExpect(status().isNotFound());
-        verifyNoInteractions(usuarios);
+        verify(usuarios).findById("demo-cliente");
+        verifyNoMoreInteractions(usuarios);
     }
 }

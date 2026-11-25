@@ -1,15 +1,16 @@
 package com.mobileappdam.usuarios.dto;
 
-import com.mobileappdam.backend.seguridad.Identidad;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.mobileappdam.backend.seguridad.Rol;
 import com.mobileappdam.usuarios.document.Usuario;
 
-public record UsuarioResponse(String id, String nombre, Rol rol) {
-    public static UsuarioResponse desde(Identidad usuario) {
-        return new UsuarioResponse(usuario.id(), usuario.nombre(), usuario.rol());
+@JsonInclude(JsonInclude.Include.NON_NULL)
+public record UsuarioResponse(String id, String nombre, Rol rol, String correo, String empresa, Boolean editable) {
+    public static UsuarioResponse desde(Usuario usuario) {
+        return new UsuarioResponse(usuario.id(), usuario.nombre(), usuario.rol(), null, null, null);
     }
 
-    public static UsuarioResponse desde(Usuario usuario) {
-        return new UsuarioResponse(usuario.id(), usuario.nombre(), usuario.rol());
+    public static UsuarioResponse perfil(Usuario usuario, boolean editable) {
+        return new UsuarioResponse(usuario.id(), usuario.nombre(), usuario.rol(), usuario.correo(), usuario.empresa(), editable);
     }
 }

@@ -4,11 +4,16 @@ import android.Manifest
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -18,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -35,12 +41,17 @@ import com.example.evaluacion.data.remote.backend.ServicioCatalogoResponse
 import com.example.evaluacion.data.remote.backend.SolicitudResponse
 import com.example.evaluacion.data.remote.backend.SolicitudesApi
 import com.example.evaluacion.data.remote.backend.UsuarioResponse
+import com.example.evaluacion.data.remote.backend.UsuariosApi
+import com.example.evaluacion.data.repository.CuentasRepository
 import com.example.evaluacion.data.repository.SolicitudesRemotasRepository
 import com.example.evaluacion.ui.qr.generarQrSeguimiento
 import com.example.evaluacion.ui.solicitudremota.BorradorRemoto
 import com.example.evaluacion.ui.solicitudremota.SolicitudesRemotasScreen
 import com.example.evaluacion.ui.solicitudremota.SolicitudesRemotasViewModel
 import com.example.evaluacion.ui.theme.EvaluacionTheme
+import com.example.evaluacion.ui.usuarios.CuentasViewModel
+import com.example.evaluacion.ui.usuarios.GestionUsuariosScreen
+import com.example.evaluacion.ui.usuarios.VistaCuentas
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import java.io.File
@@ -115,6 +126,33 @@ class AsignacionTecnicoTest {
 
         comprobarAsignada("Otro Técnico")
         assertEquals(listOf("otro-tecnico"), api.asignaciones.toList())
+    }
+
+    @Test
+    fun tecnicoRecienRegistradoApareceYSePuedeAsignar() {
+        mostrarPantalla(abrirGestionUsuarios = true)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Técnico Demo · demo-tecnico")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Crear técnico").performClick()
+        val clave = "clave ficticia segura"
+        listOf("Nombre de usuario" to "tecnico-nuevo", "Nombre" to "Técnico Nuevo",
+            "Correo electrónico" to "tecnico@example.invalid", "Contraseña" to clave, "Confirmar contraseña" to clave)
+            .forEach { (etiqueta, valor) ->
+                compose.onNode(hasText(etiqueta) and hasSetTextAction()).performScrollTo().performTextInput(valor)
+            }
+        compose.onNodeWithText("Registrar técnico").performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Técnico Nuevo · tecnico-nuevo")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Técnico registrado.").assertIsDisplayed()
+        compose.onNodeWithText("Volver").performScrollTo().performClick()
+
+        esperarLista()
+        abrirDetalle()
+        compose.onNodeWithText("Asignar técnico").performClick()
+        enDialogo("Técnico").performClick()
+        compose.onNodeWithText("Técnico Nuevo · tecnico-nuevo").performClick()
+        confirmar().performClick()
+
+        comprobarAsignada("Técnico Nuevo")
+        assertEquals(listOf("tecnico-nuevo"), api.asignaciones.toList())
     }
 
     @Test
@@ -389,7 +427,10 @@ class AsignacionTecnicoTest {
         compose.onNodeWithText("Asignar técnico").performClick()
     }
 
-    private fun mostrarPantalla(usuario: UsuarioAutenticado = ADMIN, codigoEscaneado: String = " ${CODIGO.lowercase()} ") {
+    private fun mostrarPantalla(
+        usuario: UsuarioAutenticado = ADMIN, codigoEscaneado: String = " ${CODIGO.lowercase()} ",
+        abrirGestionUsuarios: Boolean = false
+    ) {
         carpetaFotos = File(compose.activity.cacheDir, "evidencias-test-${UUID.randomUUID()}")
         val retrofit = Retrofit.Builder()
             .baseUrl("https://solicitudes.invalid/")
@@ -406,18 +447,31 @@ class AsignacionTecnicoTest {
                 SolicitudesRemotasViewModel(usuario, repository, carpetaFotos) { error("Sesión ficticia rechazada.") }
             }
         }
-        compose.runOnUiThread {
+        fun abrirSolicitudes() {
             viewModel = ViewModelProvider.create(almacen, factory)[SolicitudesRemotasViewModel::class]
+        }
+        val gestionFactory = viewModelFactory {
+            initializer {
+                CuentasViewModel(VistaCuentas.TECNICOS,
+                    CuentasRepository(retrofit.create(UsuariosApi::class.java), permisoRed = { true }) { "Bearer ${usuario.id}" })
+            }
+        }
+        val gestion = compose.runOnUiThread {
+            if (abrirGestionUsuarios) ViewModelProvider.create(almacen, gestionFactory)[CuentasViewModel::class]
+            else { abrirSolicitudes(); null }
         }
         compose.setContent {
             EvaluacionTheme {
-                SolicitudesRemotasScreen(
-                    viewModel,
-                    lectorQr = { recibido ->
-                        LaunchedEffect(Unit) { recibido(codigoEscaneado) }
-                    },
-                    onSalir = {}
-                )
+                var gestiona by remember { mutableStateOf(gestion != null) }
+                if (gestiona) {
+                    GestionUsuariosScreen(requireNotNull(gestion)) { abrirSolicitudes(); gestiona = false }
+                } else {
+                    SolicitudesRemotasScreen(
+                        viewModel,
+                        lectorQr = { recibido -> LaunchedEffect(Unit) { recibido(codigoEscaneado) } },
+                        onSalir = {}
+                    )
+                }
             }
         }
     }
@@ -445,7 +499,7 @@ class AsignacionTecnicoTest {
         var fallarPrimeraFoto = false
         var perderRespuestaFoto = false
         @Volatile var fotoRecibida = byteArrayOf()
-        var tecnicos = listOf(TECNICO_DEMO)
+        @Volatile var tecnicos = listOf(TECNICO_DEMO)
         var esperaRespuesta: CountDownLatch? = null
         var codigoAsignacion = 200
         var sinConexion = false
@@ -462,6 +516,17 @@ class AsignacionTecnicoTest {
             var codigo = 200
             val contenido = when (peticion.method to peticion.url.encodedPath) {
                 "GET" to "/api/v1/usuarios" -> tecnicos
+                "POST" to "/api/v1/usuarios/tecnicos" -> {
+                    assertEquals("Bearer ${ADMIN.id}", peticion.header("Authorization"))
+                    val buffer = Buffer()
+                    requireNotNull(peticion.body).writeTo(buffer)
+                    val datos = JsonParser.parseString(buffer.readUtf8()).asJsonObject
+                    assertEquals(setOf("usuarioId", "nombre", "correo", "contrasena"), datos.keySet())
+                    val nuevo = UsuarioResponse(datos["usuarioId"].asString, datos["nombre"].asString, "TECNICO")
+                    tecnicos += nuevo
+                    codigo = 201
+                    nuevo
+                }
                 "GET" to "/api/v1/servicios" -> {
                     lecturasCatalogo.incrementAndGet()
                     listOf(ServicioCatalogoResponse("srv-prueba", "Soporte técnico", "Soporte", "Prueba"))

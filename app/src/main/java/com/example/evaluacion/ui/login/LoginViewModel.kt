@@ -54,8 +54,8 @@ class LoginViewModel(private val repository: AutenticacionRepository) : ViewMode
         if (actual.cargando || actual.sesion != null) return
         val id = usuarioId.trim()
         val usuarioError = when {
-            id.isBlank() -> "Ingresa el ID de usuario."
-            id.length > 64 -> "El ID debe tener como máximo 64 caracteres."
+            id.isBlank() -> "Ingresa tu nombre de usuario."
+            id.length > 64 -> "El nombre de usuario admite hasta 64 caracteres."
             else -> null
         }
         val claveError = when {

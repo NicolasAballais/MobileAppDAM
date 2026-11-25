@@ -2,11 +2,26 @@ package com.example.evaluacion
 
 import android.Manifest
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -20,6 +35,7 @@ import com.example.evaluacion.data.local.EvidenciaEntity
 import com.example.evaluacion.data.local.SolicitudEntity
 import com.example.evaluacion.data.repository.EvidenciaRepository
 import com.example.evaluacion.data.repository.SolicitudRepository
+import com.example.evaluacion.ui.solicitud.ListaSolicitudesScreen
 import com.example.evaluacion.ui.solicitud.SolicitudFormScreen
 import com.example.evaluacion.ui.qr.QrFormScreen
 import com.example.evaluacion.ui.solicitud.SolicitudUiState
@@ -37,6 +53,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -66,6 +83,50 @@ class SolicitudEvidenciasTest {
         compose.runOnUiThread { almacenes.forEach { it.clear() } }
         database.close()
         carpeta.deleteRecursively()
+    }
+
+    @Test
+    fun denegarAvisosPermiteCrearYGuardarUnaSolicitudLocal() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+        val (formulario) = crearFormulario()
+        val contexto = object : ContextWrapper(compose.activity) {
+            override fun checkPermission(permission: String, pid: Int, uid: Int): Int =
+                if (permission == Manifest.permission.POST_NOTIFICATIONS) PackageManager.PERMISSION_DENIED
+                else super.checkPermission(permission, pid, uid)
+        }
+        var peticiones = 0
+        val permisos = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I,
+                options: ActivityOptionsCompat?) {
+                assertEquals(Manifest.permission.POST_NOTIFICATIONS, input)
+                peticiones++
+                dispatchResult(requestCode, false)
+            }
+        }
+        val propietario = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = permisos
+        }
+        compose.setContent {
+            var editando by remember { mutableStateOf(false) }
+            CompositionLocalProvider(LocalContext provides contexto, LocalActivityResultRegistryOwner provides propietario) {
+                EvaluacionTheme {
+                    if (editando) SolicitudFormScreen(formulario, { editando = false }, { editando = false })
+                    else ListaSolicitudesScreen(formulario, onVolver = {}, onNuevaSolicitud = { editando = true },
+                        onEditarSolicitud = {})
+                }
+            }
+        }
+
+        compose.runOnIdle { assertEquals(0, peticiones) }
+        compose.onNodeWithText("Activar avisos de guardado").performClick()
+        compose.onNodeWithText("Puedes seguir usando tus solicitudes sin avisos.").assertExists()
+        compose.onNodeWithContentDescription("Nueva solicitud").performClick()
+        enPantalla { formulario.completarCampos() }
+        compose.onNodeWithText("Guardar solicitud").performClick()
+        val guardada = withTimeout(5_000) { formulario.solicitudes.first { it.isNotEmpty() }.single() }
+
+        assertEquals("Solicitud de prueba", guardada.titulo)
+        compose.runOnIdle { assertEquals(1, peticiones) }
     }
 
     @Test

@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.evaluacion.notification.AvisosSolicitudes
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,6 +86,7 @@ fun ListaSolicitudesScreen(
         },
 
 
+        bottomBar = { AvisosSolicitudes() },
         floatingActionButton = {
 
             FloatingActionButton(

@@ -4,6 +4,7 @@ import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 
 interface UsuariosApi {
@@ -15,6 +16,18 @@ interface UsuariosApi {
 
     @DELETE("api/v1/sesiones/actual")
     suspend fun cerrarSesion(@Header("Authorization") autorizacion: String)
+
+    @POST("api/v1/usuarios/registro")
+    suspend fun registrarCliente(@Body entrada: AltaUsuarioRequest): UsuarioResponse
+
+    @GET("api/v1/usuarios?rol=TECNICO")
+    suspend fun tecnicos(@Header("Authorization") autorizacion: String): List<UsuarioResponse>
+
+    @POST("api/v1/usuarios/tecnicos")
+    suspend fun crearTecnico(@Header("Authorization") autorizacion: String, @Body entrada: AltaUsuarioRequest): UsuarioResponse
+
+    @PATCH("api/v1/usuarios/me")
+    suspend fun editarPerfil(@Header("Authorization") autorizacion: String, @Body entrada: EditarPerfilRequest): UsuarioResponse
 }
 
 data class LoginRequest(val usuarioId: String, val contrasena: String) {
@@ -25,4 +38,19 @@ data class SesionResponse(val token: String?, val tipo: String?, val expiraEn: S
     override fun toString() = "Respuesta de inicio de sesión"
 }
 
-data class UsuarioResponse(val id: String?, val nombre: String?, val rol: String?)
+data class UsuarioResponse(
+    val id: String?,
+    val nombre: String?,
+    val rol: String?,
+    val correo: String? = null,
+    val empresa: String? = null,
+    val editable: Boolean? = null
+)
+
+data class AltaUsuarioRequest(
+    val usuarioId: String, val nombre: String, val correo: String, val contrasena: String, val empresa: String?
+) {
+    override fun toString() = "Solicitud de alta de usuario"
+}
+
+data class EditarPerfilRequest(val nombre: String, val correo: String?, val empresa: String?)

@@ -31,7 +31,8 @@ import com.example.evaluacion.data.remote.backend.AccesoRedDesarrollo
 fun LoginScreen(
     estado: EstadoLogin,
     onIngresar: (String, String) -> Unit,
-    onReintentar: () -> Unit
+    onReintentar: () -> Unit,
+    onRegistrarse: () -> Unit
 ) {
 
     var usuarioId by remember {
@@ -83,7 +84,7 @@ fun LoginScreen(
                 .fillMaxWidth()
                 .padding(top = 24.dp),
             label = {
-                Text(text = "ID de usuario")
+                Text(text = "Nombre de usuario")
             },
             enabled = !estado.cargando,
             isError = estado.usuarioError != null,
@@ -126,6 +127,10 @@ fun LoginScreen(
         ) {
 
             Text(text = if (estado.cargando) "Comprobando sesión…" else "Ingresar")
+        }
+
+        TextButton(onClick = { conAccesoLocal(onRegistrarse) }, enabled = !estado.cargando) {
+            Text("Registrarse")
         }
 
         if (estado.permiteReintentar) {

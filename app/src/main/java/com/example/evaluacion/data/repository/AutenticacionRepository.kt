@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 
 enum class FalloAutenticacion(val mensaje: String) {
-    CREDENCIALES("El ID de usuario o la contraseña son incorrectos."),
+    CREDENCIALES("El nombre de usuario o la contraseña son incorrectos."),
     EXPIRADA("La sesión expiró o fue revocada. Vuelve a ingresar."),
     CONEXION("No se pudo conectar con el servicio de usuarios."),
     SERVICIO("El servicio de usuarios no pudo completar la operación."),

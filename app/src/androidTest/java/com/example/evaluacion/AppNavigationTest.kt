@@ -3,6 +3,7 @@ package com.example.evaluacion
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -13,12 +14,17 @@ import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.evaluacion.data.auth.AlmacenSesion
 import com.example.evaluacion.data.auth.SesionGuardada
+import com.example.evaluacion.data.local.AlmacenSolicitudesLocales
+import com.example.evaluacion.data.local.AppDatabase
+import com.example.evaluacion.data.local.SolicitudEntity
 import com.example.evaluacion.data.remote.backend.UsuariosApi
 import com.example.evaluacion.data.repository.AutenticacionRepository
 import com.example.evaluacion.ui.navigation.AppNavigation
 import com.example.evaluacion.ui.theme.EvaluacionTheme
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.UUID
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -73,6 +79,10 @@ class AppNavigationTest {
         esperarRuta("menu")
         compose.onNodeWithText("Menú principal").assertIsDisplayed()
 
+        compose.runOnIdle { nav.navigate("emitir_recuperacion") }
+        esperarRuta("menu")
+        compose.onNodeWithText("Generar código de recuperación").assertDoesNotExist()
+
         compose.onNodeWithText("Mi perfil").performClick()
         esperarRuta("mi_perfil")
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
@@ -100,6 +110,34 @@ class AppNavigationTest {
         compose.onNodeWithContentDescription("Volver al menú principal").performClick()
         esperarRuta("menu")
         compose.onNodeWithText("Cliente de prueba · Cliente").assertIsDisplayed()
+    }
+
+    @Test
+    fun clienteSoloVeSuBaseRoomAlEntrarDesdeElMenu() {
+        val sufijo = UUID.randomUUID().toString().take(6)
+        val propio = "Solicitud propia $sufijo"
+        val ajeno = "Otro cliente $sufijo"
+        val demo = "Registro demo $sufijo"
+        val origen = BuildConfig.USUARIOS_BASE_URL
+        val contexto = compose.activity.applicationContext
+        runBlocking {
+            listOf(AlmacenSolicitudesLocales.cuenta(origen, "cliente-prueba") to propio,
+                AlmacenSolicitudesLocales.cuenta(origen, "otro-cliente") to ajeno,
+                AlmacenSolicitudesLocales.demo to demo).forEach { (almacen, titulo) ->
+                AppDatabase.getDatabase(contexto, almacen).solicitudDao().insertar(SolicitudEntity(
+                    codigo = "SOL-1234ABCD", titulo = titulo, descripcion = "Prueba", categoria = "Consulta",
+                    servicio = "Prueba", fechaCreacion = System.currentTimeMillis()))
+            }
+        }
+        val sesion = SesionGuardada("x".repeat(43), System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(5))
+        mostrarApp { sesion }
+        esperarRuta("menu")
+        compose.onNodeWithText("Solicitudes locales (Room) — Demostración").performClick()
+        esperarRuta("solicitudes")
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(propio)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(propio).assertIsDisplayed()
+        compose.onNodeWithText(ajeno).assertDoesNotExist()
+        compose.onNodeWithText(demo).assertDoesNotExist()
     }
 
     private fun mostrarApp(leerSesion: () -> SesionGuardada?) {

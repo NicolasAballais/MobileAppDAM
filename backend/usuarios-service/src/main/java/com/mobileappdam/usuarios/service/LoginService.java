@@ -42,7 +42,7 @@ public class LoginService {
         if (cuenta.rol() == null) {
             throw invalida();
         }
-        var sesion = sesiones.emitir(cuenta.id());
+        var sesion = sesiones.emitir(cuenta.id(), cuenta.versionCredencial());
         return new SesionResponse(sesion.token(), "Bearer", sesion.expiraEn(), UsuarioResponse.desde(cuenta));
     }
 

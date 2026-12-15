@@ -60,8 +60,8 @@ data class SolicitudResponse(
     val categoria: String,
     val estado: EstadoRemoto,
     val prioridad: PrioridadRemota,
-    val fechaCreacion: String,
-    val fechaActualizacion: String,
+    val fechaCreacion: String?,
+    val fechaActualizacion: String?,
     val historial: List<EventoResponse>,
     val comentarios: List<ComentarioResponse>,
     val evidencias: List<EvidenciaResponse>

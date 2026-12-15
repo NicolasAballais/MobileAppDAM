@@ -6,6 +6,7 @@ import static org.mockito.Mockito.*;
 
 import com.mobileappdam.backend.seguridad.Identidad;
 import com.mobileappdam.backend.seguridad.Rol;
+import com.mobileappdam.solicitudes.document.EstadoSolicitud;
 import com.mobileappdam.solicitudes.document.Solicitud;
 import com.mobileappdam.solicitudes.dto.CrearSolicitudRequest;
 import com.mobileappdam.solicitudes.dto.EditarSolicitudRequest;
@@ -21,8 +22,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 class SolicitudServiceTest {
     private final SolicitudRepository repository = mock(SolicitudRepository.class);
-    private final SolicitudService service = new SolicitudService(repository, mock(ConsultaSolicitudRepository.class));
+    private final ConsultaSolicitudRepository consultas = mock(ConsultaSolicitudRepository.class);
+    private final SolicitudService service = new SolicitudService(repository, consultas);
     private final Identidad cliente = new Identidad("demo-cliente", "Demo", Rol.CLIENTE);
+    private final Identidad admin = new Identidad("demo-administrador", "Demo", Rol.ADMINISTRADOR);
     private final Solicitud original = Solicitud.nueva(
             "0123456789abcdef01234567", "SOL-0123456789ABCDEF01234567", "demo-cliente", "demo-soporte",
             "Título original", "Diagnóstico", "Soporte", Instant.parse("2026-11-22T10:00:00Z"));
@@ -64,18 +67,46 @@ class SolicitudServiceTest {
 
     @Test
     void bajaLogicaConservaElDocumentoYAnotaHistorial() {
-        when(repository.findByIdAndEliminadaEnIsNull(original.id())).thenReturn(Optional.of(original));
+        var cancelada = cancelada();
+        when(repository.findById(original.id())).thenReturn(Optional.of(cancelada));
+        when(consultas.guardarBaja(any())).thenReturn(true);
 
-        service.eliminar(original.id());
+        service.eliminar(admin, original.id());
 
         var guardada = ArgumentCaptor.forClass(Solicitud.class);
-        verify(repository).save(guardada.capture());
+        verify(consultas).guardarBaja(guardada.capture());
         verify(repository, never()).deleteById(any());
         assertNotNull(guardada.getValue().eliminadaEn());
         assertEquals(original.codigo(), guardada.getValue().codigo());
         assertEquals(original.historial().getFirst(), guardada.getValue().historial().getFirst());
-        assertEquals(original.historial().size() + 1, guardada.getValue().historial().size());
+        assertEquals(cancelada.historial().size() + 1, guardada.getValue().historial().size());
         assertEquals(Solicitud.TipoEvento.BAJA_LOGICA, guardada.getValue().historial().getLast().tipo());
+        assertEquals(admin.id(), guardada.getValue().historial().getLast().actorId());
+        assertEquals(guardada.getValue().eliminadaEn(), guardada.getValue().historial().getLast().fecha());
+    }
+
+    @Test
+    void bajaRepetidaONotificadaPorOtraOperacionNoDuplicaEventos() {
+        var cancelada = cancelada();
+        var archivada = cancelada.darDeBaja(admin.id(), Instant.now());
+        when(repository.findById(original.id())).thenReturn(Optional.of(cancelada)).thenReturn(Optional.of(archivada));
+        when(consultas.guardarBaja(any())).thenReturn(false);
+        service.eliminar(admin, original.id());
+        service.eliminar(admin, original.id());
+        verify(consultas, times(1)).guardarBaja(any());
+    }
+
+    @Test
+    void bajaEnConflictoConOtroCambioResponde409() {
+        when(repository.findById(original.id())).thenReturn(Optional.of(cancelada())).thenReturn(Optional.of(original));
+        when(consultas.guardarBaja(any())).thenReturn(false);
+        var error = assertThrows(ResponseStatusException.class, () -> service.eliminar(admin, original.id()));
+        assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+    }
+
+    private Solicitud cancelada() {
+        return original.registrar(EstadoSolicitud.CANCELADA, original.prioridad(), null, original.categoria(),
+                Solicitud.TipoEvento.CANCELACION, admin.id(), "Prueba", original.fechaCreacion());
     }
 
     @Test

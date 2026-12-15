@@ -13,3 +13,18 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Almacenes de claves de firma
+*.jks
+*.keystore
+*.p12
+*.pfx
+
+# Material local del EFT y metadatos generados en el equipo
+/documentacion_eft/
+/app/releaseAcademico/output-metadata.json
+/.idea/androidTestResultsUserPreferences.xml
+/.idea/deploymentTargetSelector.xml
+/.idea/deviceManager.xml
+/.idea/markdown.xml
+/.kotlin/

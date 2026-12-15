@@ -12,6 +12,20 @@ val usuariosDebugBaseUrl = providers.gradleProperty("usuariosDebugBaseUrl")
 val usuariosReleaseBaseUrl = providers.gradleProperty("usuariosReleaseBaseUrl").orElse("").get()
 val solicitudesReleaseBaseUrl = providers.gradleProperty("solicitudesReleaseBaseUrl").orElse("").get()
 
+// El asistente de Android Studio puede firmar sin estas variables.
+val firmaRelease = listOf(
+    "MOBILEAPPDAM_RELEASE_STORE_FILE",
+    "MOBILEAPPDAM_RELEASE_STORE_PASSWORD",
+    "MOBILEAPPDAM_RELEASE_KEY_ALIAS",
+    "MOBILEAPPDAM_RELEASE_KEY_PASSWORD"
+).associateWith { providers.environmentVariable(it).orNull?.takeUnless(String::isBlank) }
+val firmaGradleActiva = firmaRelease.values.any { it != null }
+val faltantesFirma = firmaRelease.filterValues { it == null }.keys.toList()
+val faltantesOrigenes = mapOf(
+    "usuariosReleaseBaseUrl" to usuariosReleaseBaseUrl,
+    "solicitudesReleaseBaseUrl" to solicitudesReleaseBaseUrl
+).filterValues { it.isBlank() }.keys.toList()
+
 fun urlBackend(valor: String, desarrollo: Boolean): String {
     if (valor.isEmpty() && !desarrollo) return "\"\""
     val uri = try {
@@ -44,17 +58,36 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (firmaGradleActiva && faltantesFirma.isEmpty()) {
+            create("release") {
+                storeFile = file(firmaRelease.getValue("MOBILEAPPDAM_RELEASE_STORE_FILE")!!)
+                storePassword = firmaRelease.getValue("MOBILEAPPDAM_RELEASE_STORE_PASSWORD")
+                keyAlias = firmaRelease.getValue("MOBILEAPPDAM_RELEASE_KEY_ALIAS")
+                keyPassword = firmaRelease.getValue("MOBILEAPPDAM_RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             buildConfigField("String", "USUARIOS_BASE_URL", urlBackend(usuariosDebugBaseUrl, true))
             buildConfigField("String", "SOLICITUDES_BASE_URL", urlBackend("http://10.0.2.2:8082/", true))
         }
         release {
+            signingConfig = signingConfigs.findByName("release")
             buildConfigField("String", "USUARIOS_BASE_URL", urlBackend(usuariosReleaseBaseUrl, false))
             buildConfigField("String", "SOLICITUDES_BASE_URL", urlBackend(solicitudesReleaseBaseUrl, false))
             optimization {
                 enable = false
             }
+        }
+        create("releaseAcademico") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            // Puertos fijos del dispositivo, conectados al PC con adb reverse.
+            buildConfigField("String", "USUARIOS_BASE_URL", "\"http://127.0.0.1:8081/\"")
+            buildConfigField("String", "SOLICITUDES_BASE_URL", "\"http://127.0.0.1:8082/\"")
         }
     }
     compileOptions {
@@ -65,6 +98,49 @@ android {
         compose = true
         buildConfig = true
     }
+}
+
+abstract class VerificarConfiguracionRelease : DefaultTask() {
+    @get:Input
+    abstract val origenesFaltantes: ListProperty<String>
+
+    @get:Input
+    abstract val variablesFirmaFaltantes: ListProperty<String>
+
+    @TaskAction
+    fun verificar() {
+        val origenes = origenesFaltantes.get()
+        if (origenes.isNotEmpty()) {
+            throw GradleException("Configura los orígenes HTTPS de release: ${origenes.joinToString()}.")
+        }
+
+        val variables = variablesFirmaFaltantes.get()
+        if (variables.isNotEmpty()) {
+            throw GradleException("Completa las variables de firma de release: ${variables.joinToString()}.")
+        }
+    }
+}
+
+val verificarConfiguracionRelease by tasks.registering(VerificarConfiguracionRelease::class) {
+    group = "verification"
+    description = "Comprueba los orígenes HTTPS y los datos requeridos para la firma release."
+    origenesFaltantes.set(faltantesOrigenes)
+    variablesFirmaFaltantes.set(if (firmaGradleActiva) faltantesFirma else emptyList())
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(verificarConfiguracionRelease)
+}
+
+val verificarConfiguracionReleaseAcademico by tasks.registering(VerificarConfiguracionRelease::class) {
+    group = "verification"
+    description = "Comprueba que la configuración privada de firma, si se usa, esté completa."
+    origenesFaltantes.set(emptyList())
+    variablesFirmaFaltantes.set(if (firmaGradleActiva) faltantesFirma else emptyList())
+}
+
+tasks.matching { it.name == "preReleaseAcademicoBuild" }.configureEach {
+    dependsOn(verificarConfiguracionReleaseAcademico)
 }
 
 tasks.withType<Test>().configureEach {
@@ -87,6 +163,10 @@ tasks.register<JacocoReport>("coberturaLogicaDebug") {
         include("**/data/remote/backend/FiltrosRemotos*.class", "**/ui/solicitud/SolicitudUiState*.class")
         include("**/OperacionRemota*", "**/OperacionesRemotasKt*", "**/CategoriaSolicitud*")
         include("**/BorradoresFotosRemotas*", "**/FotoPendiente*")
+        include("**/ui/usuarios/EstadoRecuperacion*.class", "**/ui/usuarios/CampoRecuperacion*.class")
+        include("**/PresentacionSolicitudRemotaKt*.class")
+        include("**/AtrasoSolicitudRemotaKt*.class")
+        include("**/AlmacenSolicitudesLocales*.class")
     })
     sourceDirectories.setFrom(layout.projectDirectory.dir("src/main/java"))
     reports {

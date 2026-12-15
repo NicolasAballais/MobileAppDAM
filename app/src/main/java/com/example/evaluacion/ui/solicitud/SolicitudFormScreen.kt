@@ -53,7 +53,9 @@ import java.io.File
 fun SolicitudFormScreen(
     viewModel: SolicitudViewModel,
     onVolver: () -> Unit,
-    onGuardadoExitoso: () -> Unit
+    onGuardadoExitoso: () -> Unit,
+    carpetaEvidencias: File? = null,
+    demo: Boolean = false
 ) {
 
     val state by viewModel.uiState.collectAsState()
@@ -64,7 +66,7 @@ fun SolicitudFormScreen(
     }
 
     val abrirCamara = recordarCapturaFoto(
-        preparar = { viewModel.prepararCaptura(File(context.filesDir, "evidencias")) },
+        preparar = { viewModel.prepararCaptura(carpetaEvidencias ?: File(context.filesDir, "evidencias")) },
         completar = { viewModel.completarCaptura(it) },
         informarError = { viewModel.completarCaptura(exito = false, mensajeError = it) }
     )
@@ -104,13 +106,10 @@ fun SolicitudFormScreen(
 
                 title = {
 
-                    Text(
-                        if (state.id == 0) {
-                            "Nueva solicitud"
-                        } else {
-                            "Editar solicitud"
-                        }
-                    )
+                    Column {
+                        Text(if (state.id == 0) "Nueva solicitud" else "Editar solicitud")
+                        if (demo) Text("Demostración local", style = MaterialTheme.typography.labelMedium)
+                    }
                 },
 
                 navigationIcon = {

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,6 +32,7 @@ internal fun FiltrosRemotosDialog(
     var estadoElegido by rememberSaveable { mutableStateOf(filtros.estado) }
     var prioridad by rememberSaveable { mutableStateOf(filtros.prioridad) }
     var tecnicoId by rememberSaveable { mutableStateOf(filtros.tecnicoId) }
+    var soloAtrasadas by rememberSaveable { mutableStateOf(estado.soloAtrasadas) }
     val clientes = estado.usuarios(RolUsuario.CLIENTE)
     val tecnicos = estado.usuarios(RolUsuario.TECNICO)
     val habilitado = !estado.cargando
@@ -55,6 +57,8 @@ internal fun FiltrosRemotosDialog(
                     "Técnico", estado.nombreUsuario(tecnicoId) ?: "Todos",
                     listOf(null) + tecnicos, { it?.opcionDirectorio() ?: "Todos" }, habilitado
                 ) { tecnicoId = it?.id }
+                FilterChip(selected = soloAtrasadas, onClick = { soloAtrasadas = !soloAtrasadas },
+                    label = { Text("Solo atrasadas") }, enabled = habilitado)
                 if (estado.directorio == null) {
                     estado.error?.let { Text(it.mensaje) }
                     TextButton(onClick = viewModel::cargarDirectorio, enabled = habilitado) {
@@ -67,7 +71,7 @@ internal fun FiltrosRemotosDialog(
             TextButton(
                 enabled = habilitado,
                 onClick = {
-                    viewModel.aplicarFiltros(FiltrosRemotos(clienteId, estadoElegido, prioridad, tecnicoId))
+                    viewModel.aplicarFiltros(FiltrosRemotos(clienteId, estadoElegido, prioridad, tecnicoId), soloAtrasadas)
                     cerrar()
                 }
             ) { Text("Aplicar filtros") }

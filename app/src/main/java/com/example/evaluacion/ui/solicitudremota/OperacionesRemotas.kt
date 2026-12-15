@@ -21,6 +21,7 @@ enum class OperacionRemota(
     ),
     CERRAR("Cerrar solicitud", "Solicitud cerrada.", AccionRemota.CERRAR),
     CANCELAR("Cancelar solicitud", "Solicitud cancelada.", AccionRemota.CANCELAR, true),
+    BAJA_LOGICA("Dar de baja", "Solicitud dada de baja."),
     INICIAR("Comenzar atención", "Atención iniciada.", AccionRemota.INICIAR),
     COMENTAR("Registrar avance", "Avance registrado.", requiereTexto = true),
     RESOLVER("Proponer resolución", "Resolución propuesta.", AccionRemota.RESOLVER, true),
@@ -44,6 +45,7 @@ fun SolicitudResponse.operacionesPara(usuario: UsuarioAutenticado): List<Operaci
             }
             if (estado == RESUELTA) add(OperacionRemota.CERRAR)
             if (vigente) add(OperacionRemota.CANCELAR)
+            if (estado == CANCELADA) add(OperacionRemota.BAJA_LOGICA)
         }
         RolUsuario.TECNICO -> if (tecnicoId == usuario.id) {
             if (estado == ASIGNADA) add(OperacionRemota.INICIAR)

@@ -5,7 +5,10 @@ import com.example.evaluacion.data.auth.RolUsuario
 import com.example.evaluacion.data.auth.SesionGuardada
 import com.example.evaluacion.data.remote.backend.LoginRequest
 import com.example.evaluacion.data.remote.backend.AltaUsuarioRequest
+import com.example.evaluacion.data.remote.backend.CodigoRecuperacion
 import com.example.evaluacion.data.remote.backend.EditarPerfilRequest
+import com.example.evaluacion.data.remote.backend.GenerarRecuperacionRequest
+import com.example.evaluacion.data.remote.backend.RestablecerContrasenaRequest
 import com.example.evaluacion.data.remote.backend.SesionResponse
 import com.example.evaluacion.data.remote.backend.UsuarioResponse
 import com.example.evaluacion.data.remote.backend.UsuariosApi
@@ -270,6 +273,9 @@ class AutenticacionRepositoryTest {
         override suspend fun tecnicos(autorizacion: String): List<UsuarioResponse> = error("No forma parte del login")
         override suspend fun crearTecnico(autorizacion: String, entrada: AltaUsuarioRequest): UsuarioResponse = error("No forma parte del login")
         override suspend fun editarPerfil(autorizacion: String, entrada: EditarPerfilRequest): UsuarioResponse = error("No forma parte del login")
+        override suspend fun generarRecuperacion(autorizacion: String, entrada: GenerarRecuperacionRequest): CodigoRecuperacion =
+            error("No forma parte del login")
+        override suspend fun restablecerContrasena(entrada: RestablecerContrasenaRequest) = error("No forma parte del login")
         val pasos = mutableListOf<String>()
         var usuario = UsuarioResponse("prueba", "Persona de prueba", "CLIENTE")
         var fecha = "2025-01-01T00:30:00.123456Z"

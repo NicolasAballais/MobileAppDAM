@@ -2,6 +2,7 @@ package com.mobileappdam.solicitudes.service;
 
 import com.mobileappdam.backend.seguridad.Identidad;
 import com.mobileappdam.backend.seguridad.Rol;
+import com.mobileappdam.solicitudes.document.EstadoSolicitud;
 import com.mobileappdam.solicitudes.document.Solicitud;
 import com.mobileappdam.solicitudes.dto.CrearSolicitudRequest;
 import com.mobileappdam.solicitudes.dto.EditarSolicitudRequest;
@@ -87,8 +88,20 @@ public class SolicitudService {
         return SolicitudResponse.desde(repository.save(editada));
     }
 
-    public void eliminar(String id) {
-        repository.save(buscar(id).darDeBaja(ahora()));
+    public void eliminar(Identidad usuario, String id) {
+        usuario.exigirRol(Rol.ADMINISTRADOR);
+        var actual = repository.findById(id).orElseThrow(SolicitudService::noEncontrada);
+        if (actual.eliminadaEn() != null) return;
+        if (actual.estado() != EstadoSolicitud.CANCELADA) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Solo se pueden dar de baja las solicitudes canceladas.");
+        }
+
+        if (consultas.guardarBaja(actual.darDeBaja(usuario.id(), ahora()))) return;
+
+        var vigente = repository.findById(id).orElseThrow(SolicitudService::noEncontrada);
+        if (vigente.eliminadaEn() == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La solicitud cambió. Comprueba su estado antes de volver a intentar.");
+        }
     }
 
     private Solicitud buscar(String id) {

@@ -28,6 +28,13 @@ interface UsuariosApi {
 
     @PATCH("api/v1/usuarios/me")
     suspend fun editarPerfil(@Header("Authorization") autorizacion: String, @Body entrada: EditarPerfilRequest): UsuarioResponse
+
+    @POST("api/v1/recuperaciones")
+    suspend fun generarRecuperacion(@Header("Authorization") autorizacion: String,
+        @Body entrada: GenerarRecuperacionRequest): CodigoRecuperacion
+
+    @POST("api/v1/recuperaciones/restablecer")
+    suspend fun restablecerContrasena(@Body entrada: RestablecerContrasenaRequest)
 }
 
 data class LoginRequest(val usuarioId: String, val contrasena: String) {
@@ -54,3 +61,15 @@ data class AltaUsuarioRequest(
 }
 
 data class EditarPerfilRequest(val nombre: String, val correo: String?, val empresa: String?)
+
+data class GenerarRecuperacionRequest(val usuarioId: String, val identidadVerificada: Boolean)
+
+data class RestablecerContrasenaRequest(
+    val usuarioId: String, val codigo: String, val nuevaContrasena: String, val confirmacion: String
+) {
+    override fun toString() = "Solicitud de restablecimiento de contraseña"
+}
+
+data class CodigoRecuperacion(val codigo: String, val expiraEn: String) {
+    override fun toString() = "Código de recuperación emitido"
+}

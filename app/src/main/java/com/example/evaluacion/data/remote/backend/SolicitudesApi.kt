@@ -3,6 +3,7 @@ package com.example.evaluacion.data.remote.backend
 import okhttp3.MultipartBody
 import okhttp3.ResponseBody
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.Multipart
@@ -30,6 +31,9 @@ interface SolicitudesApi {
         @Header("Authorization") autorizacion: String,
         @Path("id") id: String
     ): SolicitudResponse
+
+    @DELETE("$SOLICITUDES/{id}")
+    suspend fun darDeBaja(@Header("Authorization") autorizacion: String, @Path("id") id: String)
 
     @GET("$SOLICITUDES/por-codigo/{codigo}")
     suspend fun porCodigo(

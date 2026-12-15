@@ -14,6 +14,14 @@ object BackendUsuarios {
             val cliente = OkHttpClient.Builder()
                 .followRedirects(false)
                 .followSslRedirects(false)
+                .addInterceptor { cadena ->
+                    val peticion = cadena.request()
+                    if (peticion.url.encodedPath.startsWith("/api/v1/recuperaciones")) {
+                        EscriturasSinReenvio.intercept(cadena)
+                    } else {
+                        cadena.proceed(peticion)
+                    }
+                }
                 .build()
             Retrofit.Builder()
                 .baseUrl(url)

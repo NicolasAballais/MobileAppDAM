@@ -9,9 +9,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
@@ -228,6 +231,68 @@ class AsignacionTecnicoTest {
     }
 
     @Test
+    fun administradorVeResumenCompletoYFechaEnElDetalle() {
+        mostrarPantalla()
+        esperarLista()
+        compose.onNodeWithText("Resumen general").assertIsDisplayed()
+        compose.onNodeWithText("Todas las solicitudes · 1").assertIsDisplayed()
+        compose.onNodeWithText("Cancelada").assertIsDisplayed()
+        compose.onNodeWithText("Actualizar").performClick()
+        esperarLista()
+        assertEquals(2, api.lecturasLista.get())
+        capturarEft("resumen-administrativo")
+
+        abrirDetalle()
+        compose.onNodeWithText("Última actualización:", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Compartir seguimiento").assertIsDisplayed()
+        capturarEft("detalle-seguimiento")
+    }
+
+    @Test
+    fun clienteNoVeElResumenAdministrativo() {
+        mostrarPantalla(CLIENTE)
+        esperarLista()
+        compose.onNodeWithText("Solicitud de prueba").assertIsDisplayed()
+        compose.onNodeWithText("Resumen general").assertDoesNotExist()
+        compose.onNodeWithText("Actualizar").assertDoesNotExist()
+    }
+
+    @Test
+    fun confirmaBajaDeCanceladaYElResumenSeActualiza() {
+        api.solicitud = api.solicitud.copy(estado = EstadoRemoto.CANCELADA)
+        mostrarPantalla()
+        esperarLista()
+        abrirDetalle()
+        compose.onNodeWithText("Dar de baja").performScrollTo().performClick()
+        assertEquals(0, api.bajas.get())
+        enDialogo("La solicitud $CODIGO saldrá del listado. Se conservarán su historial y evidencias.")
+            .assertIsDisplayed()
+        capturarEft("baja-confirmacion-2b", dialogo = true)
+        confirmar().performClick()
+        esperarLista()
+        assertEquals(1, api.bajas.get())
+        compose.onNodeWithText("Solicitud dada de baja.").assertIsDisplayed()
+        compose.onNodeWithText("Todas las solicitudes · 0").assertIsDisplayed()
+        compose.onNodeWithText("Solicitud de prueba").assertDoesNotExist()
+    }
+
+    @Test
+    fun administradorVeYFiltraLasSolicitudesAtrasadas() {
+        api.solicitud = api.solicitud.copy(fechaCreacion = "2000-01-01T00:00:00Z")
+        mostrarPantalla()
+        esperarLista()
+        compose.onNodeWithText("Atrasadas: 1").assertIsDisplayed()
+        compose.onNodeWithText("Atrasada").assertIsDisplayed()
+        compose.onNodeWithText("Filtros", substring = false).performClick()
+        enDialogo("Solo atrasadas").performScrollTo().performClick()
+        enDialogo("Aplicar filtros").performClick()
+        esperarLista()
+        compose.onNodeWithText("Filtros del listado: Solo atrasadas").assertIsDisplayed()
+        compose.onNodeWithText("Solicitud de prueba").assertIsDisplayed()
+        capturarEft("atrasadas-2b")
+    }
+
+    @Test
     fun muestraReintentarSoloTrasAgotarLosIntentosDeLectura() {
         api.sinConexionLista = true
         mostrarPantalla()
@@ -272,7 +337,7 @@ class AsignacionTecnicoTest {
             estado.detalle?.codigo == CODIGO && !estado.cargando
         }
         compose.onNodeWithText("Código: $CODIGO").assertIsDisplayed()
-        compose.onNodeWithText("Compartir código").assertIsDisplayed()
+        compose.onNodeWithText("Compartir seguimiento").assertIsDisplayed()
         assertEquals(listOf("Bearer ${ADMIN.id}"), api.qrAutorizaciones)
         assertEquals(0, api.lecturasDetalle.get())
         comprobarDialogoQr(CODIGO)
@@ -488,11 +553,22 @@ class AsignacionTecnicoTest {
         compose.waitUntil(5_000) { viewModel.estado.value.detalle != null && !viewModel.estado.value.cargando }
     }
 
+    private fun capturarEft(nombre: String, dialogo: Boolean = false) {
+        if (InstrumentationRegistry.getArguments().getString("capturarEft") != "true") return
+        val imagen = if (dialogo) {
+            checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        } else compose.onRoot().captureToImage().asAndroidBitmap()
+        File(compose.activity.cacheDir, "$nombre.png").outputStream().use { salida ->
+            check(imagen.compress(Bitmap.CompressFormat.PNG, 100, salida))
+        }
+    }
+
     private class ApiSimulada : Interceptor {
         val asignaciones = CopyOnWriteArrayList<String>()
         val lecturasLista = AtomicInteger()
         val lecturasDetalle = AtomicInteger()
         val lecturasCatalogo = AtomicInteger()
+        val bajas = AtomicInteger()
         val qrAutorizaciones = CopyOnWriteArrayList<String>()
         val subidas = CopyOnWriteArrayList<String>()
         var qrAjeno = false
@@ -534,7 +610,7 @@ class AsignacionTecnicoTest {
                 "GET" to "/api/v1/solicitudes" -> {
                     lecturasLista.incrementAndGet()
                     if (sinConexionLista) throw IOException("Listado sin conexión en la prueba.")
-                    if (qrAjeno) emptyList() else listOf(solicitud)
+                    if (qrAjeno || bajas.get() > 0) emptyList() else listOf(solicitud)
                 }
                 "GET" to "/api/v1/solicitudes/por-codigo/$CODIGO" -> {
                     qrAutorizaciones += requireNotNull(peticion.header("Authorization"))
@@ -553,6 +629,13 @@ class AsignacionTecnicoTest {
                     lecturasDetalle.incrementAndGet()
                     solicitud
                 }
+                "DELETE" to "/api/v1/solicitudes/$ID" -> {
+                    assertEquals("Bearer ${ADMIN.id}", peticion.header("Authorization"))
+                    assertEquals(EstadoRemoto.CANCELADA, solicitud.estado)
+                    bajas.incrementAndGet()
+                    return Response.Builder().request(peticion).protocol(Protocol.HTTP_1_1)
+                        .code(204).message("Baja simulada").body("".toResponseBody()).build()
+                }
                 "POST" to "/api/v1/solicitudes/$ID/evidencias" -> {
                     val clave = requireNotNull(peticion.header("Idempotency-Key"))
                     subidas += clave
@@ -564,7 +647,7 @@ class AsignacionTecnicoTest {
                         val autor = peticion.header("Authorization")?.removePrefix("Bearer ")
                         solicitud = solicitud.copy(
                             evidencias = solicitud.evidencias +
-                                EvidenciaResponse(clave, autor, "foto.jpg", "image/jpeg", solicitud.fechaCreacion)
+                                EvidenciaResponse(clave, autor, "foto.jpg", "image/jpeg", checkNotNull(solicitud.fechaCreacion))
                         )
                     }
                     if (perderRespuestaFoto && subidas.size == 1) throw IOException("Respuesta de subida perdida.")

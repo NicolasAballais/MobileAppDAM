@@ -207,7 +207,7 @@ class CuentasControllerTest {
 
     private void verificarLogin(Usuario usuario) throws Exception {
         when(usuarios.findById(usuario.id())).thenReturn(Optional.of(usuario));
-        when(sesiones.emitir(usuario.id())).thenReturn(new Sesiones.Emitida("token-ficticio", Instant.now().plusSeconds(60)));
+        when(sesiones.emitir(usuario.id(), usuario.versionCredencial())).thenReturn(new Sesiones.Emitida("token-ficticio", Instant.now().plusSeconds(60)));
         mvc.perform(post("/api/v1/sesiones").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"usuarioId\":\"" + usuario.id() + "\",\"contrasena\":\"" + clave + "\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.usuario.rol").value(usuario.rol().name()))

@@ -10,6 +10,7 @@ import com.mobileappdam.backend.seguridad.Identidad;
 import com.mobileappdam.backend.seguridad.Rol;
 import com.mobileappdam.backend.seguridad.Sesiones;
 import com.mobileappdam.solicitudes.controller.SolicitudController;
+import com.mobileappdam.solicitudes.document.EstadoSolicitud;
 import com.mobileappdam.solicitudes.document.Solicitud;
 import com.mobileappdam.solicitudes.repository.ConsultaSolicitudRepository;
 import com.mobileappdam.solicitudes.repository.SolicitudRepository;
@@ -155,6 +156,8 @@ class SolicitudControllerTest {
             mvc.perform(patch(RUTA + "/123").header("Authorization", "Bearer " + token)
                             .contentType(MediaType.APPLICATION_JSON).content("{\"tecnicoId\":\"ajeno\"}"))
                     .andExpect(status().isForbidden());
+        }
+        for (String token : List.of("cliente", "tecnico")) {
             mvc.perform(delete(RUTA + "/123").header("Authorization", "Bearer " + token))
                     .andExpect(status().isForbidden());
         }
@@ -164,5 +167,23 @@ class SolicitudControllerTest {
                     .andExpect(status().isForbidden());
         }
         verifyNoInteractions(repository);
+    }
+
+    @Test
+    void administradorPuedeDarDeBajaSoloUnaSolicitudCancelada() throws Exception {
+        when(repository.findById(propia.id())).thenReturn(Optional.of(propia));
+        mvc.perform(delete(RUTA + "/123").header("Authorization", "Bearer admin"))
+                .andExpect(status().isConflict());
+        verifyNoInteractions(consultas);
+
+        var cancelada = propia.registrar(EstadoSolicitud.CANCELADA, propia.prioridad(), null, propia.categoria(),
+                Solicitud.TipoEvento.CANCELACION, "admin", "Prueba", Instant.now());
+        when(repository.findById(propia.id())).thenReturn(Optional.of(cancelada));
+        when(consultas.guardarBaja(any())).thenReturn(true);
+        mvc.perform(delete(RUTA + "/123").header("Authorization", "Bearer admin"))
+                .andExpect(status().isNoContent());
+        verify(consultas).guardarBaja(argThat(baja -> baja.eliminadaEn() != null &&
+                "demo-administrador".equals(baja.historial().getLast().actorId())));
+        verify(repository, never()).deleteById(any());
     }
 }

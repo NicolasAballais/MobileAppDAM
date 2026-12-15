@@ -68,7 +68,9 @@ public class SolicitudController {
     }
 
     @DeleteMapping("/{id}")
-    public void eliminar() {
-        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "La baja no está habilitada para este flujo.");
+    public ResponseEntity<Void> eliminar(@PathVariable String id,
+            @RequestAttribute(SeguridadWeb.SESION) Sesiones.Autenticada actual) {
+        service.eliminar(actual.usuario(), id);
+        return ResponseEntity.noContent().build();
     }
 }

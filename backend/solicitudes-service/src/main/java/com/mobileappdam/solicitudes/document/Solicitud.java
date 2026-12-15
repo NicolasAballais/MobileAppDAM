@@ -38,17 +38,17 @@ public record Solicitud(
     }
 
     public Solicitud editar(String servicioId, String titulo, String descripcion, String categoria, Instant fecha) {
-        return actualizar(servicioId, titulo, descripcion, categoria, fecha, null, TipoEvento.EDITADA);
+        return actualizar(servicioId, titulo, descripcion, categoria, fecha, null, TipoEvento.EDITADA, null);
     }
 
-    public Solicitud darDeBaja(Instant fecha) {
-        return actualizar(servicioId, titulo, descripcion, categoria, fecha, fecha, TipoEvento.BAJA_LOGICA);
+    public Solicitud darDeBaja(String actorId, Instant fecha) {
+        return actualizar(servicioId, titulo, descripcion, categoria, fecha, fecha, TipoEvento.BAJA_LOGICA, actorId);
     }
 
     private Solicitud actualizar(String servicioId, String titulo, String descripcion, String categoria,
-                                  Instant fecha, Instant eliminadaEn, TipoEvento tipoEvento) {
+                                  Instant fecha, Instant eliminadaEn, TipoEvento tipoEvento, String actorId) {
         var eventos = new ArrayList<>(historial);
-        eventos.add(Evento.crear(tipoEvento, null, estado, estado, fecha));
+        eventos.add(Evento.crear(tipoEvento, actorId, estado, estado, fecha));
         return new Solicitud(id, codigo, clienteId, tecnicoId, servicioId, titulo, descripcion, categoria,
                 estado, prioridad, fechaCreacion, fecha, eliminadaEn, List.copyOf(eventos), comentarios,
                 evidencias, version);

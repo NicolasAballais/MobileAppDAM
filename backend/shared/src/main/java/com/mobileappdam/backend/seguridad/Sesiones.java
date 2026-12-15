@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -27,12 +28,12 @@ public class Sesiones {
         this.mongo = mongo;
     }
 
-    public Emitida emitir(String usuarioId) {
+    public Emitida emitir(String usuarioId, String versionCredencial) {
         byte[] bytes = new byte[32];
         aleatorio.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         Instant expiraEn = ahora().plus(VIGENCIA);
-        mongo.insert(new Sesion(huella(token), usuarioId, expiraEn, null));
+        mongo.insert(new Sesion(huella(token), usuarioId, expiraEn, null, versionCredencial));
         return new Emitida(token, expiraEn);
     }
 
@@ -48,10 +49,11 @@ public class Sesiones {
         }
 
         var perfil = Query.query(Criteria.where("_id").is(sesion.usuarioId()));
-        perfil.fields().include("_id", "nombre", "rol");
+        perfil.fields().include("_id", "nombre", "rol", "versionCredencial");
         Identidad usuario = mongo.findOne(perfil, Identidad.class, "usuarios");
         return Optional.ofNullable(usuario)
                 .filter(identidad -> identidad.rol() != null)
+                .filter(identidad -> Objects.equals(identidad.versionCredencial(), sesion.versionCredencial()))
                 .map(identidad -> new Autenticada(identidad, huella));
     }
 

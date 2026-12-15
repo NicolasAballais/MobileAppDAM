@@ -450,6 +450,145 @@ class SolicitudesRemotasViewModelTest {
         alVolverAPrimerPlano()
     }
 
+    @Test
+    fun resumenCuentaTodoAunqueElListadoEsteFiltradoEIncluyeEstadosEnCero() = runTest {
+        api.solicitud = api.solicitudBase(RECIBIDA)
+        api.solicitudesAdicionales = listOf(
+            api.solicitudBase(RECIBIDA).copy(id = "sol-2"), api.solicitudBase(RESUELTA).copy(id = "sol-3")
+        )
+        val vm = modelo(ADMIN)
+        runCurrent()
+        val sinFiltros = FiltrosRemotos()
+        val filtros = FiltrosRemotos(estado = RESUELTA)
+        val esperado = EstadoRemoto.entries.associateWith { estado ->
+            when (estado) {
+                RECIBIDA -> 2
+                RESUELTA -> 1
+                else -> 0
+            }
+        }
+        assertEquals(esperado, vm.estado.value.resumenGeneral)
+        vm.aplicarFiltros(filtros)
+        runCurrent()
+        assertEquals(listOf("sol-3"), vm.estado.value.solicitudes.map { it.id })
+        assertEquals(esperado, vm.estado.value.resumenGeneral)
+        assertEquals(listOf(sinFiltros, filtros, sinFiltros), api.filtrosConsultados)
+    }
+
+    @Test
+    fun resumenVacioSeActualizaAlRefrescarYAlRegresarDelDetalle() = runTest {
+        val vm = modelo(ADMIN)
+        runCurrent()
+        assertEquals(EstadoRemoto.entries.associateWith { 0 }, vm.estado.value.resumenGeneral)
+
+        api.solicitud = api.solicitudBase(RECIBIDA)
+        vm.actualizarResumen()
+        runCurrent()
+        assertEquals(1, vm.estado.value.resumenGeneral?.get(RECIBIDA))
+
+        vm.abrirDetalle("sol-1")
+        runCurrent()
+        api.solicitud = api.solicitud?.copy(estado = EN_REVISION)
+        vm.volver()
+        runCurrent()
+        assertEquals(0, vm.estado.value.resumenGeneral?.get(RECIBIDA))
+        assertEquals(1, vm.estado.value.resumenGeneral?.get(EN_REVISION))
+    }
+
+    @Test
+    fun otrosRolesNoCalculanNiSolicitanUnResumen() = runTest {
+        api.solicitud = api.solicitudBase(ASIGNADA, TECNICO.id)
+        for (usuario in listOf(CLIENTE, TECNICO)) {
+            val vm = modelo(usuario)
+            runCurrent()
+            assertTrue(vm.estado.value.solicitudes.isNotEmpty())
+            vm.actualizarResumen()
+            runCurrent()
+            assertNull(vm.estado.value.resumenGeneral)
+        }
+        assertEquals(List(2) { FiltrosRemotos() }, api.filtrosConsultados)
+    }
+
+    @Test
+    fun bajaConfirmadaRetiraLaSolicitudYRecargaElResumenGeneralConFiltros() = runTest {
+        api.solicitud = api.solicitudBase(CANCELADA)
+        api.solicitudesAdicionales = listOf(api.solicitudBase(RECIBIDA).copy(id = "sol-2"))
+        val vm = modelo(ADMIN)
+        runCurrent()
+        vm.aplicarFiltros(FiltrosRemotos(estado = CANCELADA))
+        runCurrent()
+        vm.abrirDetalle("sol-1")
+        runCurrent()
+        vm.darDeBaja()
+        vm.darDeBaja()
+        runCurrent()
+        assertEquals(1, api.bajas)
+        assertEquals(VistaRemota.LISTA, vm.estado.value.vista)
+        assertTrue(vm.estado.value.solicitudes.isEmpty())
+        assertEquals(0, vm.estado.value.resumenGeneral?.get(CANCELADA))
+        assertEquals(1, vm.estado.value.resumenGeneral?.get(RECIBIDA))
+        assertEquals("Solicitud dada de baja.", vm.estado.value.confirmacion)
+    }
+
+    @Test
+    fun bajaNoSaleDelViewModelParaClienteTecnicoNiParaUnaSolicitudActiva() = runTest {
+        for (usuario in listOf(CLIENTE, TECNICO, ADMIN)) {
+            api.solicitud = api.solicitudBase(if (usuario == ADMIN) EN_PROCESO else CANCELADA, TECNICO.id)
+            val vm = modelo(usuario)
+            runCurrent()
+            vm.abrirDetalle("sol-1")
+            runCurrent()
+            vm.darDeBaja()
+            runCurrent()
+        }
+        assertEquals(0, api.bajas)
+    }
+
+    @Test
+    fun bajaNoConfirmadaDejaReintentarSinDuplicarElListado() = runTest {
+        api.solicitud = api.solicitudBase(CANCELADA)
+        val vm = modelo(ADMIN)
+        runCurrent()
+        vm.abrirDetalle("sol-1")
+        runCurrent()
+        api.error = IOException()
+        vm.darDeBaja()
+        runCurrent()
+        assertTrue(vm.estado.value.puedeReintentarConsulta)
+        assertFalse(vm.estado.value.detallePorComprobar)
+        assertEquals(FalloRemoto.CONEXION, vm.estado.value.error?.fallo)
+        api.error = null
+        vm.reintentarConsulta()
+        runCurrent()
+        assertEquals(2, api.bajas)
+        assertEquals(0, vm.estado.value.resumenGeneral?.get(CANCELADA))
+    }
+
+    @Test
+    fun filtroDeAtrasadasSeCombinaConLosExistentesYConservaElTotalGeneral() = runTest {
+        api.solicitud = api.solicitudBase(RECIBIDA).copy(fechaCreacion = "2026-11-23T09:59:59.999Z")
+        api.solicitudesAdicionales = listOf(
+            api.solicitudBase(RECIBIDA).copy(id = "sol-2", fechaCreacion = "2026-11-23T10:00:00Z"),
+            api.solicitudBase(ASIGNADA).copy(id = "sol-3", fechaCreacion = "2026-11-22T10:00:00Z"),
+            api.solicitudBase(CERRADA).copy(id = "sol-4", fechaCreacion = "2026-11-22T10:00:00Z")
+        )
+        val vm = SolicitudesRemotasViewModel(ADMIN,
+            SolicitudesRemotasRepository(api, api, autorizacion = { "Bearer ${ADMIN.id}" }),
+            ahoraMs = { java.time.Instant.parse("2026-11-30T10:00:00Z").toEpochMilli() }) {}
+        runCurrent()
+        val filtros = FiltrosRemotos(estado = RECIBIDA)
+        vm.aplicarFiltros(filtros, soloAtrasadas = true)
+        runCurrent()
+        assertEquals(setOf("sol-1", "sol-3"), vm.estado.value.atrasadas)
+        assertEquals(listOf("sol-1"), vm.estado.value.solicitudesVisibles.map { it.id })
+        api.solicitud = api.solicitud?.copy(estado = RESUELTA)
+        vm.actualizarResumen()
+        runCurrent()
+        assertEquals(setOf("sol-3"), vm.estado.value.atrasadas)
+        assertTrue(vm.estado.value.solicitudesVisibles.isEmpty())
+        assertTrue(vm.estado.value.soloAtrasadas)
+    }
+
     private fun modelo(usuario: UsuarioAutenticado, invalidar: () -> Unit = {}) = SolicitudesRemotasViewModel(
         usuario, SolicitudesRemotasRepository(api, api, autorizacion = { "Bearer ${usuario.id}" }),
         onSesionInvalida = invalidar
@@ -460,9 +599,11 @@ class SolicitudesRemotasViewModelTest {
         val filtrosTecnico = mutableListOf<String?>()
         val filtrosConsultados = mutableListOf<FiltrosRemotos>()
         var solicitud: SolicitudResponse? = null
+        var solicitudesAdicionales: List<SolicitudResponse> = emptyList()
         var error: Exception? = null
         var errorCatalogo: Exception? = null
         var escrituras = 0
+        var bajas = 0
         var intentosDeAlta = 0
         var lecturasDetalle = 0
         var lecturasPorCodigo = 0
@@ -485,7 +626,7 @@ class SolicitudesRemotasViewModelTest {
                 assertNull(prioridad)
                 assertNull(tecnicoId)
             }
-            return listOfNotNull(solicitud?.takeIf { visible(it, autorizacion) && filtros.incluye(it) })
+            return (listOfNotNull(solicitud) + solicitudesAdicionales).filter { visible(it, autorizacion) && filtros.incluye(it) }
         }
 
         override suspend fun detalle(autorizacion: String, id: String): SolicitudResponse {
@@ -493,6 +634,14 @@ class SolicitudesRemotasViewModelTest {
             bloqueoDetalle?.await()
             error?.let { throw it }
             return solicitud?.takeIf { it.id == id && visible(it, autorizacion) } ?: throw errorHttp(404)
+        }
+
+        override suspend fun darDeBaja(autorizacion: String, id: String) {
+            check(autorizacion == "Bearer ${ADMIN.id}")
+            bajas++
+            error?.let { throw it }
+            check(solicitud?.id == id && solicitud?.estado == CANCELADA)
+            solicitud = null
         }
 
         override suspend fun porCodigo(autorizacion: String, codigo: String): SolicitudResponse {

@@ -28,6 +28,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.evaluacion.data.local.AppDatabase
+import com.example.evaluacion.data.local.AlmacenSolicitudesLocales
 import com.example.evaluacion.BuildConfig
 import com.example.evaluacion.data.auth.AlmacenSesionCifrado
 import com.example.evaluacion.data.auth.RolUsuario
@@ -54,8 +55,11 @@ import com.example.evaluacion.ui.post.PostViewModel
 import com.example.evaluacion.ui.solicitudremota.SolicitudesRemotasScreen
 import com.example.evaluacion.ui.solicitudremota.SolicitudesRemotasViewModel
 import com.example.evaluacion.ui.usuarios.CuentasViewModel
+import com.example.evaluacion.ui.usuarios.GenerarRecuperacionScreen
 import com.example.evaluacion.ui.usuarios.GestionUsuariosScreen
 import com.example.evaluacion.ui.usuarios.PerfilScreen
+import com.example.evaluacion.ui.usuarios.RecuperacionViewModel
+import com.example.evaluacion.ui.usuarios.RecuperarContrasenaScreen
 import com.example.evaluacion.ui.usuarios.RegistroScreen
 import com.example.evaluacion.ui.usuarios.VistaCuentas
 import android.widget.Toast
@@ -70,19 +74,37 @@ private fun cuentasViewModel(
     login: LoginViewModel,
     api: UsuariosApi?
 ): CuentasViewModel {
-    val contexto = LocalContext.current.applicationContext
-    val factory = remember(vista, sesion, autenticacion, login, contexto, api) {
+    val repository = recordarCuentasRepository(sesion, autenticacion, api)
+    val factory = remember(vista, sesion, repository, login) {
         viewModelFactory {
-            initializer {
-                CuentasViewModel(vista, CuentasRepository(
-                    api,
-                    permisoRed = { AccesoRedDesarrollo.concedido(contexto) },
-                    autorizacion = { sesion?.let { autenticacion.autorizacionPara(it) } }
-                )) { sesion?.let(login::invalidarSesion) }
-            }
+            initializer { CuentasViewModel(vista, repository) { sesion?.let(login::invalidarSesion) } }
         }
     }
     return viewModel(factory = factory)
+}
+
+@Composable
+private fun recuperacionViewModel(
+    sesion: SesionActiva?, autenticacion: AutenticacionRepository, login: LoginViewModel, api: UsuariosApi?
+): RecuperacionViewModel {
+    val repository = recordarCuentasRepository(sesion, autenticacion, api)
+    val factory = remember(sesion, repository, login) {
+        viewModelFactory {
+            initializer { RecuperacionViewModel(repository) { sesion?.let(login::invalidarSesion) } }
+        }
+    }
+    return viewModel(factory = factory)
+}
+
+@Composable
+private fun recordarCuentasRepository(
+    sesion: SesionActiva?, autenticacion: AutenticacionRepository, api: UsuariosApi?
+): CuentasRepository {
+    val contexto = LocalContext.current.applicationContext
+    return remember(sesion, autenticacion, contexto, api) {
+        CuentasRepository(api, permisoRed = { AccesoRedDesarrollo.concedido(contexto) },
+            autorizacion = { sesion?.let { autenticacion.autorizacionPara(it) } })
+    }
 }
 
 @Composable
@@ -127,31 +149,6 @@ internal fun AppNavigation(
         }
     }
 
-    val database = remember {
-        AppDatabase.getDatabase(context)
-    }
-
-    val repository = remember {
-        SolicitudRepository(database)
-    }
-
-    val evidenciaRepository = remember {
-        EvidenciaRepository(
-            database.evidenciaDao()
-        )
-    }
-
-    val factory = remember {
-        SolicitudViewModelFactory(
-            solicitudRepository = repository,
-            evidenciaRepository = evidenciaRepository
-        )
-    }
-
-
-    val solicitudViewModel: SolicitudViewModel =
-        viewModel(factory = factory)
-
     NavHost(
         navController = navController,
         startDestination = "login"
@@ -161,9 +158,10 @@ internal fun AppNavigation(
         // -------------------------
         composable(route = "login") { entrada ->
             if (estadoLogin.sesion == null) {
-                LoginScreen(estadoLogin, loginViewModel::iniciarSesion, loginViewModel::restaurarSesion) {
-                    navController.navegarDesde(entrada, "registro")
-                }
+                LoginScreen(estadoLogin, loginViewModel::iniciarSesion, loginViewModel::restaurarSesion,
+                    onRegistrarse = { navController.navegarDesde(entrada, "registro") },
+                    onRecuperar = { navController.navegarDesde(entrada, "recuperar_contrasena") },
+                    onDemoLocal = { navController.navegarDesde(entrada, "demo_local") })
             } else {
                 TransicionSesion(estadoLogin)
             }
@@ -175,6 +173,15 @@ internal fun AppNavigation(
             } else {
                 val cuentas = cuentasViewModel(VistaCuentas.REGISTRO, null, autenticacion, loginViewModel, cuentasApi)
                 RegistroScreen(cuentas) { navController.volverDesde(entrada) }
+            }
+        }
+
+        composable("recuperar_contrasena") { entrada ->
+            if (estadoLogin.sesion != null || estadoLogin.cargando) {
+                TransicionSesion(estadoLogin)
+            } else {
+                val recuperacion = recuperacionViewModel(null, autenticacion, loginViewModel, cuentasApi)
+                RecuperarContrasenaScreen(recuperacion) { navController.volverDesde(entrada) }
             }
         }
         // -------------------------
@@ -201,7 +208,14 @@ internal fun AppNavigation(
 
         conSesion("gestionar_usuarios", { estadoLogin }) { entrada, sesion ->
             val cuentas = cuentasViewModel(VistaCuentas.TECNICOS, sesion, autenticacion, loginViewModel, cuentasApi)
-            GestionUsuariosScreen(cuentas) { navController.volverDesde(entrada) }
+            GestionUsuariosScreen(cuentas, onGenerarRecuperacion = {
+                navController.navegarDesde(entrada, "emitir_recuperacion")
+            }) { navController.volverDesde(entrada) }
+        }
+
+        conSesion("emitir_recuperacion", { estadoLogin }) { entrada, sesion ->
+            val recuperacion = recuperacionViewModel(sesion, autenticacion, loginViewModel, cuentasApi)
+            GenerarRecuperacionScreen(recuperacion) { navController.volverDesde(entrada) }
         }
 
         conSesion("solicitudes_remotas", { estadoLogin }) { entrada, sesion ->
@@ -227,35 +241,11 @@ internal fun AppNavigation(
             SolicitudesRemotasScreen(remotasViewModel) { navController.volverDesde(entrada) }
         }
 
-        conSesion("solicitudes", { estadoLogin }) { entrada, _ ->
-            ListaSolicitudesScreen(
-                viewModel = solicitudViewModel,
-                onVolver = { navController.volverDesde(entrada) },
-                onNuevaSolicitud = { navController.navegarDesde(entrada, "solicitud_form/0") },
-                onEditarSolicitud = { id -> navController.navegarDesde(entrada, "solicitud_form/$id") }
-            )
-        }
+        flujoSolicitudesLocales(navController, { estadoLogin }, demo = false)
+        flujoSolicitudesLocales(navController, { estadoLogin }, demo = true)
 
-        conSesion(
-            route = "solicitud_form/{solicitudId}",
-            estado = { estadoLogin },
-            arguments = listOf(navArgument("solicitudId") { type = NavType.IntType })
-        ) { entrada, _ ->
-            val solicitudId = entrada.arguments?.getInt("solicitudId") ?: 0
-            val formularioFactory = remember(solicitudId) {
-                SolicitudViewModelFactory(repository, evidenciaRepository, solicitudId)
-            }
-            val formularioViewModel: SolicitudViewModel =
-                viewModel(viewModelStoreOwner = entrada, factory = formularioFactory)
-
-            SolicitudFormScreen(
-                viewModel = formularioViewModel,
-                onVolver = { navController.volverDesde(entrada) },
-                onGuardadoExitoso = { navController.volverDesde(entrada) }
-            )
-        }
-
-        conSesion("qrs", { estadoLogin }) { entrada, _ ->
+        conSesion("qrs", { estadoLogin }) { entrada, sesionCliente ->
+            val solicitudViewModel = modeloSolicitudLocal(entrada, almacenDeCuenta(sesionCliente))
             QrFormScreen(
                 onVolver = { navController.volverDesde(entrada) },
                 onConsultarSolicitud = { codigo ->
@@ -285,15 +275,70 @@ internal fun AppNavigation(
     }
 }
 
+private fun NavGraphBuilder.flujoSolicitudesLocales(
+    navController: NavHostController, estadoLogin: () -> EstadoLogin, demo: Boolean
+) {
+    val lista = if (demo) "demo_local" else "solicitudes"
+    val formulario = if (demo) "demo_form" else "solicitud_form"
+    fun almacen(estado: EstadoLogin) = if (demo) AlmacenSolicitudesLocales.demo
+        else estado.sesion?.takeIf { it.usuario.rol == RolUsuario.CLIENTE }?.let(::almacenDeCuenta)
+
+    composable(lista) { entrada ->
+        val estado = estadoLogin()
+        val acceso = almacen(estado)
+        if (acceso == null) {
+            TransicionSesion(estado)
+        } else {
+            ListaSolicitudesScreen(modeloSolicitudLocal(entrada, acceso),
+                onVolver = { navController.volverDesde(entrada) },
+                onNuevaSolicitud = { navController.navegarDesde(entrada, "$formulario/0") },
+                onEditarSolicitud = { id -> navController.navegarDesde(entrada, "$formulario/$id") }, demo = demo)
+        }
+    }
+    composable("$formulario/{solicitudId}",
+        arguments = listOf(navArgument("solicitudId") { type = NavType.IntType })) { entrada ->
+        val estado = estadoLogin()
+        val acceso = almacen(estado)
+        if (acceso == null) {
+            TransicionSesion(estado)
+        } else {
+            val contexto = LocalContext.current
+            val id = entrada.arguments?.getInt("solicitudId") ?: 0
+            SolicitudFormScreen(modeloSolicitudLocal(entrada, acceso, id),
+                onVolver = { navController.volverDesde(entrada) },
+                onGuardadoExitoso = { navController.volverDesde(entrada) },
+                carpetaEvidencias = acceso.carpetaEvidencias(contexto), demo = demo)
+        }
+    }
+}
+
+@Composable
+private fun modeloSolicitudLocal(entrada: NavBackStackEntry, almacen: AlmacenSolicitudesLocales,
+    id: Int = 0): SolicitudViewModel {
+    val contexto = LocalContext.current.applicationContext
+    val factory = remember(contexto, almacen, id) {
+        val database = AppDatabase.getDatabase(contexto, almacen)
+        SolicitudViewModelFactory(SolicitudRepository(database), EvidenciaRepository(database.evidenciaDao()), id)
+    }
+    return viewModel(viewModelStoreOwner = entrada, key = "${almacen.nombreBase}:$id", factory = factory)
+}
+
+private fun almacenDeCuenta(sesion: SesionActiva) =
+    AlmacenSolicitudesLocales.cuenta(BuildConfig.USUARIOS_BASE_URL, sesion.usuario.id)
+
 private val rutasLocales = setOf("solicitudes", "solicitud_form/{solicitudId}", "qrs")
+private val rutasDemo = setOf("demo_local", "demo_form/{solicitudId}")
+private val rutasPublicas = setOf("login", "registro", "recuperar_contrasena")
+private val rutasAdministrativas = setOf("gestionar_usuarios", "emitir_recuperacion")
 
 private fun destinoSegunSesion(ruta: String, sesion: SesionActiva?): String? {
-    val publica = ruta == "login" || ruta == "registro"
+    val publica = ruta in rutasPublicas
     val rol = sesion?.usuario?.rol
     return when {
+        ruta in rutasDemo -> null
         rol == null && !publica -> "login"
         rol != null && publica -> "menu"
-        ruta == "gestionar_usuarios" && rol != RolUsuario.ADMINISTRADOR -> "menu"
+        ruta in rutasAdministrativas && rol != RolUsuario.ADMINISTRADOR -> "menu"
         ruta in rutasLocales && rol != RolUsuario.CLIENTE -> "menu"
         else -> null
     }

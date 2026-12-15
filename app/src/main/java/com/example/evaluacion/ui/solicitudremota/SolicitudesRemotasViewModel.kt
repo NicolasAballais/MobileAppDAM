@@ -63,13 +63,20 @@ data class EstadoSolicitudesRemotas(
     val borradorPorComprobar: Boolean = false,
     val capturandoFoto: Boolean = false,
     val fotoPendiente: FotoPendiente? = null,
-    val fotoConsultada: FotoConsultada? = null
-)
+    val fotoConsultada: FotoConsultada? = null,
+    val resumenGeneral: Map<EstadoRemoto, Int>? = null,
+    val atrasadas: Set<String> = emptySet(),
+    val soloAtrasadas: Boolean = false
+) {
+    val solicitudesVisibles: List<SolicitudResponse>
+        get() = if (soloAtrasadas) solicitudes.filter { it.id in atrasadas } else solicitudes
+}
 
 class SolicitudesRemotasViewModel(
     val usuario: UsuarioAutenticado,
     private val repository: SolicitudesRemotasRepository,
     carpetaFotos: File? = null,
+    private val ahoraMs: () -> Long = System::currentTimeMillis,
     private val onSesionInvalida: () -> Unit
 ) : ViewModel() {
     private val _estado = MutableStateFlow(EstadoSolicitudesRemotas())
@@ -85,9 +92,14 @@ class SolicitudesRemotasViewModel(
         cargarLista(FiltrosRemotos())
     }
 
-    fun aplicarFiltros(filtros: FiltrosRemotos) {
+    fun aplicarFiltros(filtros: FiltrosRemotos, soloAtrasadas: Boolean = false) {
         if (usuario.rol != RolUsuario.ADMINISTRADOR || _estado.value.vista != VistaRemota.LISTA) return
-        cargarLista(filtros)
+        cargarLista(filtros, soloAtrasadas)
+    }
+
+    fun actualizarResumen() {
+        val actual = _estado.value
+        aplicarFiltros(actual.filtros, actual.soloAtrasadas)
     }
 
     fun abrirDetalle(id: String) {
@@ -181,7 +193,7 @@ class SolicitudesRemotasViewModel(
 
         val actual = _estado.value
         when (actual.vista) {
-            VistaRemota.LISTA -> cargarLista(actual.filtros)
+            VistaRemota.LISTA -> cargarLista(actual.filtros, actual.soloAtrasadas)
             VistaRemota.CREAR -> if (!actual.borradorPorComprobar) cargarCatalogo()
             VistaRemota.DETALLE -> actual.detalleId?.let(::cargarDetalle)
             VistaRemota.QR -> Unit
@@ -215,7 +227,7 @@ class SolicitudesRemotasViewModel(
                 fotoPendiente = null, fotoConsultada = null
             )
         }
-        cargarLista(actual.filtros)
+        cargarLista(actual.filtros, actual.soloAtrasadas)
     }
 
     fun cargarDirectorio() {
@@ -228,6 +240,27 @@ class SolicitudesRemotasViewModel(
         val solicitud = detalleEditable(OperacionRemota.PRIORIZAR) ?: return
         if (prioridad == solicitud.prioridad) return
         guardar(solicitud.id, OperacionRemota.PRIORIZAR) { repository.priorizar(solicitud.id, prioridad) }
+    }
+
+    fun darDeBaja() {
+        val solicitud = detalleEditable(OperacionRemota.BAJA_LOGICA) ?: return
+        ejecutar(solicitudId = solicitud.id, escritura = true, baja = true, reintento = ::darDeBaja) {
+            repository.darDeBaja(solicitud.id)
+            val actual = _estado.value
+            _estado.update {
+                it.copy(vista = VistaRemota.LISTA, detalle = null, detalleId = null, fotoConsultada = null,
+                    fotoPendiente = null, solicitudes = it.solicitudes.filterNot { item -> item.id == solicitud.id },
+                    resumenGeneral = null, atrasadas = it.atrasadas - solicitud.id,
+                    confirmacion = OperacionRemota.BAJA_LOGICA.confirmacion)
+            }
+            try {
+                consultarLista(actual.filtros, actual.soloAtrasadas)
+            } catch (error: ErrorRemoto) {
+                if (error.fallo == FalloRemoto.SESION) throw error
+                reintentoConsulta = { cargarLista(actual.filtros, actual.soloAtrasadas) }
+                _estado.update { it.copy(error = error, puedeReintentarConsulta = true) }
+            }
+        }
     }
 
     fun asignar(tecnicoId: String) {
@@ -352,11 +385,29 @@ class SolicitudesRemotasViewModel(
             actualizarSolicitud(enviar()) { it.copy(confirmacion = operacion.confirmacion) }
         }
 
-    private fun cargarLista(filtros: FiltrosRemotos) {
-        ejecutar(reintento = { cargarLista(filtros) }) {
-            val lista = repository.listar(filtros)
-            _estado.update { it.copy(solicitudes = lista, filtros = filtros, borradorPorComprobar = false) }
-            if (usuario.rol == RolUsuario.ADMINISTRADOR && _estado.value.directorio == null) actualizarDirectorio()
+    private fun cargarLista(filtros: FiltrosRemotos, soloAtrasadas: Boolean = false) {
+        ejecutar(reintento = { cargarLista(filtros, soloAtrasadas) }) {
+            consultarLista(filtros, soloAtrasadas)
+        }
+    }
+
+    private suspend fun consultarLista(filtros: FiltrosRemotos, soloAtrasadas: Boolean) {
+        val administrador = usuario.rol == RolUsuario.ADMINISTRADOR
+        val sinFiltros = FiltrosRemotos()
+        if (administrador) _estado.update { it.copy(resumenGeneral = null, atrasadas = emptySet()) }
+        val lista = repository.listar(filtros)
+        _estado.update {
+            it.copy(solicitudes = lista, filtros = filtros, soloAtrasadas = soloAtrasadas, borradorPorComprobar = false)
+        }
+        if (administrador) {
+            val completo = if (filtros == sinFiltros) lista else repository.listar(sinFiltros)
+            val cantidades = completo.groupingBy { it.estado }.eachCount()
+            val ahora = ahoraMs()
+            val atrasadas = completo.filter { it.estaAtrasada(ahora) }.map { it.id }.toSet()
+            _estado.update {
+                it.copy(resumenGeneral = EstadoRemoto.entries.associateWith { cantidades[it] ?: 0 }, atrasadas = atrasadas)
+            }
+            if (_estado.value.directorio == null) actualizarDirectorio()
         }
     }
 
@@ -427,6 +478,7 @@ class SolicitudesRemotasViewModel(
     private fun ejecutar(
         solicitudId: String? = null,
         escritura: Boolean = false,
+        baja: Boolean = false,
         reintento: (() -> Unit)? = null,
         operacion: suspend () -> Unit
     ) {
@@ -461,12 +513,14 @@ class SolicitudesRemotasViewModel(
                     }
                     FalloRemoto.CONEXION -> _estado.update {
                         it.copy(
-                            error = if (escritura) ErrorRemoto(
+                            error = if (baja) ErrorRemoto(FalloRemoto.CONEXION,
+                                "No se pudo confirmar la baja. Puedes reintentar para comprobar el resultado.")
+                            else if (escritura) ErrorRemoto(
                                 FalloRemoto.CONEXION,
                                 if (solicitudId == null) "No se recibió confirmación. Comprueba en el listado si se creó."
                                 else "No se recibió confirmación. Comprueba si se guardó antes de volver a enviar."
                             ) else error,
-                            detallePorComprobar = it.detallePorComprobar || (escritura && solicitudId != null),
+                            detallePorComprobar = it.detallePorComprobar || (escritura && !baja && solicitudId != null),
                             borradorPorComprobar = it.borradorPorComprobar || (escritura && solicitudId == null)
                         )
                     }

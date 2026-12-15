@@ -44,11 +44,11 @@ public class CuentasService {
 
     public UsuarioResponse perfil(Identidad actual) {
         var usuario = usuarios.findById(actual.id()).orElseThrow(CuentasService::noEncontrado);
-        return UsuarioResponse.perfil(usuario, !CUENTAS_DEMO.contains(usuario.id()));
+        return UsuarioResponse.perfil(usuario, !esDemo(usuario.id()));
     }
 
     public UsuarioResponse editarPerfil(Identidad actual, EditarPerfilRequest entrada) {
-        if (CUENTAS_DEMO.contains(actual.id())) {
+        if (esDemo(actual.id())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El perfil de esta cuenta demo es de solo lectura.");
         }
         var campos = new Update().set("nombre", entrada.nombre().strip());
@@ -61,7 +61,7 @@ public class CuentasService {
     }
 
     private UsuarioResponse insertar(AltaUsuarioRequest entrada, Rol rol) {
-        if (CUENTAS_DEMO.contains(entrada.usuarioId())) throw idOcupado();
+        if (esDemo(entrada.usuarioId())) throw idOcupado();
         if (!Contrasenas.admite(entrada.contrasena())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La contraseña supera el límite de 72 bytes UTF-8.");
         }
@@ -76,6 +76,10 @@ public class CuentasService {
 
     private static ResponseStatusException idOcupado() {
         return new ResponseStatusException(HttpStatus.CONFLICT, "Ese ID de usuario ya está en uso.");
+    }
+
+    static boolean esDemo(String id) {
+        return CUENTAS_DEMO.contains(id);
     }
 
     private static void actualizarOpcional(Update cambios, String campo, String valor) {

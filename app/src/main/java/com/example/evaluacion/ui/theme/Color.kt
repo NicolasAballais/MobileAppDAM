@@ -2,10 +2,9 @@ package com.example.evaluacion.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val Purple80 = Color(0xFFD0BCFF)
-val PurpleGrey80 = Color(0xFFCCC2DC)
-val Pink80 = Color(0xFFEFB8C8)
-
-val Purple40 = Color(0xFF6650a4)
-val PurpleGrey40 = Color(0xFF625b71)
-val Pink40 = Color(0xFF7D5260)
+internal val AzulPetroleo = Color(0xFF155F76)
+internal val VerdePetroleo = Color(0xFF386462)
+internal val Ocre = Color(0xFF755521)
+internal val AzulClaro = Color(0xFF8BD4E9)
+internal val VerdeClaro = Color(0xFF9ED0C9)
+internal val AmbarClaro = Color(0xFFF5C477)

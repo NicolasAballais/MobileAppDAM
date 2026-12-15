@@ -67,23 +67,70 @@ $env:JAVA_TOOL_OPTIONS = "$env:JAVA_TOOL_OPTIONS -Djavax.net.ssl.trustStoreType=
 .\gradlew.bat --no-daemon test bootJar
 ```
 
+## Conectividad del APK release
+
+Para el EFT, usa `releaseAcademico` con ambos servicios en `127.0.0.1` y los dos reenvíos `adb reverse` de la [guía de instalación académica](../README.md#apk-de-entrega-académica). La configuración habitual del backend y Atlas se reutiliza en cada PC. Solo los microservicios reciben la URI de Atlas.
+
+### Distribución futura por HTTPS
+
+En el arranque local, `usuarios-service` y `solicitudes-service` escuchan en `127.0.0.1`, en los puertos 8081 y 8082. El APK `release` necesita orígenes HTTPS que el dispositivo pueda alcanzar y cuyos certificados pueda validar. `10.0.2.2` permite que el emulador alcance el PC durante el desarrollo. En un teléfono, `localhost` apunta al teléfono y `10.0.2.2` tampoco sustituye un origen HTTPS accesible.
+
+Si el equipo ya dispone de un proxy HTTPS autorizado, se pueden mantener los JAR locales y usar el proxy del mismo equipo o una instalación existente donde el proxy pueda alcanzar ambos servicios. Con un único origen, enruta `/api/v1/solicitudes` y sus rutas hijas a solicitudes-service. Enruta `/api/v1/sesiones`, `/api/v1/usuarios`, `/api/v1/recuperaciones` y `/api/v1/servicios`, con sus rutas hijas, a usuarios-service. Conserva métodos, rutas, encabezados de autenticación y cuerpos. Con dos orígenes, configura cada uno en su propiedad Gradle correspondiente. Usa ambos servicios contra el mismo entorno de datos autorizado para que la sesión emitida por usuarios-service se pueda validar al consultar solicitudes.
+
+Prueba ambos orígenes desde el emulador y desde el teléfono o la red del laboratorio que se utilizará en la defensa. Para un origen exclusivamente LAN, también importan las reglas de red del laboratorio. En Android 17, este `release` con target 37 no solicita `ACCESS_LOCAL_NETWORK`. Para esa versión usa un origen HTTPS alcanzable fuera de la LAN del dispositivo. Un dispositivo de prueba con Android hasta 16 puede utilizar un proxy LAN autorizado si alcanza el host y valida su certificado.
+
+Si los servicios ya están desplegados en infraestructura autorizada, utiliza sus orígenes HTTPS y comprueba su acceso a Atlas desde el servidor. Si todavía no hay un origen HTTPS autorizado, la conectividad de release queda pendiente de infraestructura. La URI de Atlas solo se configura en los microservicios.
+
 ## Sesión y permisos
 
 `POST /api/v1/sesiones` recibe `usuarioId` y `contrasena`. Tras verificar BCrypt, usuarios devuelve un token aleatorio opaco, `tipo: Bearer`, `expiraEn` y el perfil `usuario`. La colección `sesiones` guarda la huella SHA-256, el usuario y las fechas de vencimiento y revocación. Ambos servicios validan el encabezado `Authorization` contra la misma colección de `mobileappdam_009d` y resuelven el rol actual en `usuarios`. La sesión dura 30 minutos. El cierre fija `revocadaEn` y la sesión deja de ser válida para ambos servicios.
 
-| Método y ruta | Acceso |
-|---|---|
-| `POST /api/v1/sesiones` · 8081 | Inicio de sesión. Credenciales incorrectas devuelven 401. |
-| `GET /api/v1/usuarios/me` · 8081 | Perfil de la sesión. |
-| `DELETE /api/v1/sesiones/actual` · 8081 | Revoca la sesión presentada y devuelve 204. |
-| `GET /api/v1/usuarios` · 8081 | Administrador. `?rol=TECNICO` filtra los técnicos. |
-| `GET /api/v1/usuarios/{id}` · 8081 | Perfil propio o administrador. |
-| `GET /api/v1/servicios` y `/{id}` · 8081 | Catálogo para cualquier usuario autenticado. El listado admite `?categoria=Soporte`. |
-| `POST /api/v1/solicitudes` · 8082 | Cliente. El propietario y el autor del alta salen de la sesión. |
-| `GET /api/v1/solicitudes`, `/{id}` y `/por-codigo/{codigo}` · 8082 | Cliente titular, técnico asignado o administrador. |
-| `PATCH` y `DELETE /api/v1/solicitudes/{id}` · 8082 | 403 con sesión para los tres perfiles durante la Etapa 2A. Se conserva la lógica interna de edición, historial y baja lógica. |
+## Inventario de endpoints propios
 
-Una sesión ausente, inválida, expirada o revocada devuelve 401. Un recurso inexistente o fuera del alcance devuelve el mismo 404. Una operación reservada devuelve 403. El alta recibe `servicioId`, `titulo`, `descripcion` y `categoria`; el servidor mantiene el código, el estado `RECIBIDA`, la prioridad `MEDIA` y las fechas UTC. Los campos de identidad, rol, técnico, estado y prioridad quedan fuera de la entrada. Los errores de validación usan `application/problem+json`.
+Las rutas de negocio usan el prefijo `/api/v1`. Las operaciones protegidas requieren `Authorization: Bearer <token>`.
+
+### Usuarios, puerto 8081
+
+| Método y ruta relativa a `/api/v1` | Acceso y operación |
+| --- | --- |
+| `POST /sesiones` | Público. Valida credenciales y emite sesión. |
+| `DELETE /sesiones/actual` | Usuario autenticado. Revoca la sesión y devuelve 204. |
+| `GET /usuarios` | Administrador. Admite `?rol=TECNICO` y los otros valores de rol. |
+| `GET /usuarios/me` | Usuario autenticado. Consulta su perfil. |
+| `PATCH /usuarios/me` | Usuario autenticado. Actualiza los datos permitidos de su perfil. |
+| `GET /usuarios/{id}` | Titular del perfil o administrador. |
+| `POST /usuarios/registro` | Público. Crea una cuenta Cliente y devuelve 201. |
+| `POST /usuarios/tecnicos` | Administrador. Crea una cuenta Técnico y devuelve 201. |
+| `GET /servicios` y `GET /servicios/{id}` | Usuario autenticado. El listado admite `?categoria=Soporte`. |
+| `POST /recuperaciones` | Administrador. Emite el código temporal para `usuarioId` y devuelve 201. |
+| `POST /recuperaciones/restablecer` | Público. Valida `usuarioId`, `codigo`, `nuevaContrasena` y `confirmacion`. Devuelve 204. |
+
+La recuperación requiere verificación manual de identidad por el administrador y entrega del código por un canal acordado. La aplicación carece de envío de correos reales. MongoDB guarda la huella del código, su vencimiento a 10 minutos y el contador de intentos. Tras cinco intentos incorrectos se requiere un nuevo código. La misma cuenta admite una emisión por minuto. El cambio consume el código y actualiza la versión de credencial que ambos servicios comprueban para invalidar sesiones previas.
+
+### Solicitudes, puerto 8082
+
+Las rutas de esta tabla parten de `/api/v1/solicitudes`. El alcance de lectura permite al Cliente ver sus casos, al Técnico ver sus asignaciones y al Administrador ver todas las solicitudes operativas.
+
+| Método y ruta relativa | Acceso y operación |
+| --- | --- |
+| `POST /` | Cliente. Crea a su nombre y devuelve 201. |
+| `GET /` | Tres roles bajo su alcance. Admite `clienteId`, `estado`, `prioridad` y `tecnicoId`. |
+| `GET /{id}` y `GET /por-codigo/{codigo}` | Tres roles bajo su alcance. |
+| `PUT /{id}/asignacion` | Administrador. Asigna o reasigna un técnico. |
+| `PUT /{id}/prioridad` | Administrador. Cambia a `BAJA`, `MEDIA` o `ALTA`. |
+| `POST /{id}/transiciones` | Rol autorizado para la acción y estado actual. |
+| `GET /{id}/historial` y `GET /{id}/comentarios` | Tres roles bajo su alcance. |
+| `POST /{id}/comentarios` | Técnico asignado en `EN_PROCESO`. Registra avances. |
+| `POST /{id}/evidencias` | Cliente titular o Técnico asignado en los estados habilitados. |
+| `GET /{id}/evidencias/{evidenciaId}` | Tres roles bajo su alcance. |
+| `DELETE /{id}` | Administrador. Marca la baja lógica de una solicitud cancelada y devuelve 204, incluso al repetir la baja. Conserva documento, historial, comentarios y evidencia en GridFS. Las consultas operativas excluyen el caso. |
+| `PATCH /{id}` | Ruta reservada que devuelve 403 con sesión. Las actualizaciones usan las operaciones específicas. |
+
+El alta recibe `servicioId`, `titulo`, `descripcion` y `categoria`. El servidor asigna código único, cliente, estado `RECIBIDA`, prioridad `MEDIA` y fechas UTC. Una sesión ausente, inválida, expirada o revocada devuelve 401. Un recurso inexistente o fuera de alcance devuelve 404. Una operación reservada devuelve 403. Los errores de validación usan `application/problem+json`. El resumen y el filtro de atrasos se calculan en Android sobre los datos consultados con el plazo académico de siete días.
+
+Ambos servicios ofrecen `GET /_local/mobileappdam/listo` cuando se activa `mobileappdam.disponibilidad-local`. El script de arranque lo usa en loopback para comprobar la disponibilidad y el ping a MongoDB.
+
+La API externa `GET https://jsonplaceholder.typicode.com/posts` se consume directamente desde Android con otro cliente Retrofit.
 
 ## Verificar los tres perfiles desde PowerShell
 
@@ -147,6 +194,12 @@ Remove-Variable cliente,admin,tecnico,cabecera
 ```
 
 Las pruebas JUnit verifican el alcance entre clientes y técnicos, la validación de credenciales y la baja lógica con repositorios simulados. Para comprobar asignaciones, transiciones y avances, sigue el [recorrido de la Etapa 2B](docs/etapa-2b.md#verificación-manual-con-powershell).
+
+## Regresión del backend
+
+En la validación EFT se ejecutaron `test` y `bootJar` con JDK 25. **Usuarios aprobó 24 de 24 y Solicitudes aprobó 46 de 46**, con cero fallos y cero omisiones. La suite incluyó 4 casos de recuperación y 3 de baja lógica contra MongoDB local aislado. Para reproducirlos, arranca un `mongod` de prueba en `127.0.0.1` con un directorio de datos nuevo, asigna su puerto a `MOBILEAPPDAM_RECUPERACION_MONGO_PORT` y `MOBILEAPPDAM_BAJA_MONGO_PORT` en la terminal y ejecuta desde la raíz `.\gradlew.bat -p backend test bootJar --rerun-tasks`. Cada integración crea y elimina su propia base de pruebas. Las suites de integración usan exclusivamente loopback.
+
+Los informes HTML se generan en `build/reports/tests/test/index.html` y los XML en `build/test-results/test/` dentro de cada microservicio. Los JAR ejecutables se generan en `usuarios-service/build/libs/` y `solicitudes-service/build/libs/`.
 
 ## Evidencias fotográficas remotas
 

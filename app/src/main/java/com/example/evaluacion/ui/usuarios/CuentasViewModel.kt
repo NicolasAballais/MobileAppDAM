@@ -153,15 +153,8 @@ class CuentasViewModel(
         }
         if (errorUsuario != null) put(CampoAlta.USUARIO, errorUsuario)
         if (datos.correo.isEmpty()) put(CampoAlta.CORREO, "Ingresa el correo electrónico.")
-        val errorClave = when {
-            datos.contrasena.isBlank() -> "Ingresa una contraseña."
-            datos.contrasena.length < 12 -> "Usa al menos 12 caracteres."
-            datos.contrasena.encodeToByteArray().size > 72 -> "La contraseña admite hasta 72 bytes."
-            else -> null
-        }
-        if (errorClave != null) put(CampoAlta.CONTRASENA, errorClave)
-        if (confirmacion.isBlank()) put(CampoAlta.CONFIRMACION, CampoAlta.CONFIRMACION.rechazo)
-        else if (confirmacion != datos.contrasena) put(CampoAlta.CONFIRMACION, "Las contraseñas deben coincidir.")
+        validarContrasena(datos.contrasena)?.let { put(CampoAlta.CONTRASENA, it) }
+        validarConfirmacion(datos.contrasena, confirmacion)?.let { put(CampoAlta.CONFIRMACION, it) }
     }
 
     private fun validarDatosPersonales(nombre: String, correo: String?, empresa: String?) = buildMap {
@@ -186,4 +179,17 @@ class CuentasViewModel(
         val ID = Regex("[a-z0-9][a-z0-9._-]{2,63}")
         val FORMATO_MONGO = Regex("[a-f0-9]{24}")
     }
+}
+
+internal fun validarContrasena(contrasena: String): String? = when {
+    contrasena.isBlank() -> "Ingresa una contraseña."
+    contrasena.length < 12 -> "Usa al menos 12 caracteres."
+    contrasena.encodeToByteArray().size > 72 -> "La contraseña admite hasta 72 bytes."
+    else -> null
+}
+
+internal fun validarConfirmacion(contrasena: String, confirmacion: String): String? = when {
+    confirmacion.isBlank() -> CampoAlta.CONFIRMACION.rechazo
+    confirmacion != contrasena -> "Las contraseñas deben coincidir."
+    else -> null
 }

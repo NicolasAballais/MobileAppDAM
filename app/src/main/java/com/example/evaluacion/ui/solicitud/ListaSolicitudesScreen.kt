@@ -48,7 +48,8 @@ fun ListaSolicitudesScreen(
     viewModel: SolicitudViewModel,
     onVolver: () -> Unit,
     onNuevaSolicitud: () -> Unit,
-    onEditarSolicitud: (Int) -> Unit
+    onEditarSolicitud: (Int) -> Unit,
+    demo: Boolean = false
 ) {
 
     val solicitudes by viewModel.solicitudes.collectAsState()
@@ -65,7 +66,14 @@ fun ListaSolicitudesScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(text = "Solicitudes")
+                    if (demo) {
+                        Column {
+                            Text("Demostración local")
+                            Text("Sin conexión · Usa datos ficticios", style = MaterialTheme.typography.labelMedium)
+                        }
+                    } else {
+                        Text(text = "Solicitudes")
+                    }
                 },
 
                 navigationIcon = {
@@ -78,7 +86,7 @@ fun ListaSolicitudesScreen(
                             imageVector =
                                 Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription =
-                                "Volver al menú principal"
+                                if (demo) "Volver al inicio de sesión" else "Volver al menú principal"
                         )
                     }
                 }

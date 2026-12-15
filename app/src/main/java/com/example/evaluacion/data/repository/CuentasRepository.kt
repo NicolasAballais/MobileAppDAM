@@ -2,6 +2,8 @@ package com.example.evaluacion.data.repository
 
 import com.example.evaluacion.data.remote.backend.AltaUsuarioRequest
 import com.example.evaluacion.data.remote.backend.EditarPerfilRequest
+import com.example.evaluacion.data.remote.backend.GenerarRecuperacionRequest
+import com.example.evaluacion.data.remote.backend.RestablecerContrasenaRequest
 import com.example.evaluacion.data.remote.backend.UsuariosApi
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
@@ -14,6 +16,8 @@ enum class FalloCuenta(val mensaje: String) {
     PERMISO("Tu perfil no tiene permiso para esta operación."),
     NO_ENCONTRADA("El usuario ya no está disponible."),
     DUPLICADA("Ese nombre de usuario ya está en uso."),
+    CLAVE_ANTERIOR("Usa una contraseña distinta de la anterior."),
+    LIMITE("Espera un minuto entre emisiones para esta cuenta."),
     RED_LOCAL("Autoriza el acceso a la red local para usar el backend de desarrollo."),
     CONEXION("No se recibió respuesta del servicio de usuarios. Si acabas de crear la cuenta, comprueba si quedó registrada."),
     SERVICIO("El servicio de usuarios no pudo completar la operación."),
@@ -32,6 +36,8 @@ class CuentasRepository(
     suspend fun crearTecnico(entrada: AltaUsuarioRequest) = solicitar { crearTecnico(bearer(), entrada) }
     suspend fun perfil() = solicitar { perfil(bearer()) }
     suspend fun editarPerfil(entrada: EditarPerfilRequest) = solicitar { editarPerfil(bearer(), entrada) }
+    suspend fun generarRecuperacion(entrada: GenerarRecuperacionRequest) = solicitar { generarRecuperacion(bearer(), entrada) }
+    suspend fun restablecerContrasena(entrada: RestablecerContrasenaRequest) = solicitar { restablecerContrasena(entrada) }
 
     private suspend fun bearer() = autorizacion() ?: throw ErrorCuenta(FalloCuenta.SESION)
 
@@ -47,6 +53,8 @@ class CuentasRepository(
                 403 -> FalloCuenta.PERMISO
                 404 -> FalloCuenta.NO_ENCONTRADA
                 409 -> FalloCuenta.DUPLICADA
+                422 -> FalloCuenta.CLAVE_ANTERIOR
+                429 -> FalloCuenta.LIMITE
                 else -> FalloCuenta.SERVICIO
             }
             throw ErrorCuenta(fallo, if (fallo == FalloCuenta.INVALIDA) camposInvalidos(error) else emptySet())

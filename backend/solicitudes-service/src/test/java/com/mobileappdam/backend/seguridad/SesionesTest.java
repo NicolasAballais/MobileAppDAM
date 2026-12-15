@@ -17,7 +17,7 @@ class SesionesTest {
 
     @Test
     void persisteSoloHuellaYValidaLaIdentidadActual() {
-        var emitida = sesiones.emitir("demo-cliente");
+        var emitida = sesiones.emitir("demo-cliente", null);
         var documento = ArgumentCaptor.forClass(Sesion.class);
         verify(mongo).insert(documento.capture());
         var guardada = documento.getValue();
@@ -41,7 +41,7 @@ class SesionesTest {
         verify(mongo).updateFirst(filtro.capture(), any(UpdateDefinition.class), eq(Sesion.class));
         assertEquals(guardada.huella(), filtro.getValue().getQueryObject().get("_id"));
         when(mongo.findById(guardada.huella(), Sesion.class)).thenReturn(
-                new Sesion(guardada.huella(), guardada.usuarioId(), guardada.expiraEn(), Instant.now()));
+                new Sesion(guardada.huella(), guardada.usuarioId(), guardada.expiraEn(), Instant.now(), null));
         assertTrue(sesiones.autenticar(emitida.token()).isEmpty());
     }
 
@@ -52,7 +52,7 @@ class SesionesTest {
         String token = "a".repeat(43);
         assertTrue(sesiones.autenticar(token).isEmpty());
         when(mongo.findById(anyString(), eq(Sesion.class)))
-                .thenReturn(new Sesion("huella", "demo-cliente", Instant.now().minusSeconds(10), null));
+                .thenReturn(new Sesion("huella", "demo-cliente", Instant.now().minusSeconds(10), null, null));
         assertTrue(sesiones.autenticar(token).isEmpty());
         verify(mongo, never()).findOne(any(Query.class), eq(Identidad.class), anyString());
     }

@@ -25,15 +25,19 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.evaluacion.R
 import com.example.evaluacion.data.auth.RolUsuario
+import com.example.evaluacion.data.remote.backend.EstadoRemoto
 import com.example.evaluacion.data.remote.backend.SolicitudResponse
 import com.example.evaluacion.ui.qr.MostrarQrSeguimiento
 import com.example.evaluacion.ui.qr.QrFormScreen
@@ -108,18 +112,25 @@ fun SolicitudesRemotasScreen(
                         ) { Text("Crear solicitud") }
                     }
                     if (rol == RolUsuario.ADMINISTRADOR) {
-                        TextButton(onClick = { filtrosAbiertos = true }, enabled = !estado.cargando) {
-                            Text("Filtros")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { filtrosAbiertos = true }, enabled = !estado.cargando) {
+                                Text("Filtros")
+                            }
+                            TextButton(onClick = viewModel::actualizarResumen, enabled = !estado.cargando) {
+                                Text("Actualizar")
+                            }
                         }
                         val filtros = estado.filtros
                         val activos = listOfNotNull(
                             estado.nombreUsuario(filtros.clienteId),
                             filtros.estado?.etiqueta,
                             filtros.prioridad?.let { "Prioridad ${it.etiqueta}" },
-                            estado.nombreUsuario(filtros.tecnicoId)
+                            estado.nombreUsuario(filtros.tecnicoId),
+                            "Solo atrasadas".takeIf { estado.soloAtrasadas }
                         )
                         if (activos.isNotEmpty()) {
-                            Text(activos.joinToString(" · "), modifier = Modifier.padding(bottom = 8.dp))
+                            Text("Filtros del listado: ${activos.joinToString(" · ")}",
+                                modifier = Modifier.padding(bottom = 8.dp))
                         }
                         if (filtrosAbiertos) FiltrosRemotosDialog(estado, viewModel) { filtrosAbiertos = false }
                     }
@@ -158,11 +169,15 @@ private fun ListaRemota(
     rol: RolUsuario,
     abrirDetalle: (String) -> Unit
 ) {
-    if (!estado.cargando && estado.error == null && estado.solicitudes.isEmpty()) {
+    val solicitudes = estado.solicitudesVisibles
+    if (!estado.cargando && estado.error == null && solicitudes.isEmpty()) {
         Text("No hay solicitudes para mostrar.", modifier = Modifier.padding(vertical = 16.dp))
     }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(estado.solicitudes, key = SolicitudResponse::id) { solicitud ->
+        if (rol == RolUsuario.ADMINISTRADOR) {
+            item { ResumenAdministrativo(estado.resumenGeneral, estado.atrasadas.size, estado.cargando) }
+        }
+        items(solicitudes, key = SolicitudResponse::id) { solicitud ->
             Card(
                 onClick = { abrirDetalle(solicitud.id) },
                 enabled = !estado.cargando,
@@ -174,6 +189,30 @@ private fun ListaRemota(
                     EstadoYPrioridad(solicitud)
                     if (rol == RolUsuario.ADMINISTRADOR) {
                         Text("Cliente: ${estado.nombreUsuario(solicitud.clienteId)}")
+                        if (solicitud.id in estado.atrasadas) {
+                            Text("Atrasada", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResumenAdministrativo(cantidades: Map<EstadoRemoto, Int>?, atrasadas: Int, cargando: Boolean) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Resumen general", style = MaterialTheme.typography.titleMedium)
+            if (cantidades == null) {
+                Text(if (cargando) "Cargando resumen…" else "Resumen no disponible")
+            } else {
+                Text("Todas las solicitudes · ${cantidades.values.sum()}", style = MaterialTheme.typography.labelLarge)
+                Text("Atrasadas: $atrasadas", style = MaterialTheme.typography.labelLarge)
+                cantidades.forEach { (estado, cantidad) ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(estado.etiqueta, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Text(cantidad.toString(), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
@@ -188,6 +227,10 @@ private fun DetalleRemoto(
     viewModel: SolicitudesRemotasViewModel
 ) {
     val context = LocalContext.current
+    val nombreApp = stringResource(R.string.app_name)
+    val ultimaActualizacion = remember(solicitud.fechaActualizacion) {
+        formatearUltimaActualizacion(solicitud.fechaActualizacion)
+    }
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -199,11 +242,13 @@ private fun DetalleRemoto(
             TextButton(onClick = {
                 val compartir = Intent(Intent.ACTION_SEND)
                     .setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT, solicitud.codigo)
-                context.startActivity(Intent.createChooser(compartir, "Compartir código"))
-            }) { Text("Compartir código") }
+                    .putExtra(Intent.EXTRA_TEXT, mensajeSeguimiento(nombreApp, solicitud))
+                context.startActivity(Intent.createChooser(compartir, "Compartir seguimiento"))
+            }) { Text("Compartir seguimiento") }
         }
         EstadoYPrioridad(solicitud)
+        Text("Última actualización: ${ultimaActualizacion ?: "Sin fecha disponible"}",
+            style = MaterialTheme.typography.bodySmall)
         HorizontalDivider()
         Text(solicitud.descripcion)
         Text("Categoría: ${solicitud.categoria}")

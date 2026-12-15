@@ -42,7 +42,7 @@ class SesionControllerTest {
         String contrasena = UUID.randomUUID().toString();
         when(usuarios.findById("demo-cliente")).thenReturn(Optional.of(
                 new Usuario("demo-cliente", "Demo", Rol.CLIENTE, bcrypt.encode(contrasena))));
-        when(sesiones.emitir("demo-cliente")).thenReturn(
+        when(sesiones.emitir("demo-cliente", null)).thenReturn(
                 new Sesiones.Emitida(UUID.randomUUID().toString(), Instant.now().plusSeconds(30)));
 
         mvc.perform(post(RUTA).contentType(MediaType.APPLICATION_JSON)

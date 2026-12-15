@@ -81,6 +81,8 @@ private fun GestionRemotaDialog(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (estado.cargando) LinearProgressIndicator(Modifier.fillMaxWidth())
                 when {
+                    operacion == OperacionRemota.BAJA_LOGICA ->
+                        Text("La solicitud ${solicitud.codigo} saldrá del listado. Se conservarán su historial y evidencias.")
                     operacion == OperacionRemota.PRIORIZAR -> SelectorRemoto(
                         "Nueva prioridad", prioridad?.etiqueta.orEmpty(),
                         PrioridadRemota.entries.filterNot { it == solicitud.prioridad }, { it.etiqueta }, editable
@@ -134,6 +136,7 @@ private fun GestionRemotaDialog(
                     onClick = {
                         enviado = true
                         when {
+                            operacion == OperacionRemota.BAJA_LOGICA -> viewModel.darDeBaja()
                             operacion == OperacionRemota.PRIORIZAR -> prioridad?.let(viewModel::priorizar)
                             asignacion -> tecnicoSeleccionado?.id?.let(viewModel::asignar)
                             operacion == OperacionRemota.COMENTAR -> viewModel.comentar(texto)

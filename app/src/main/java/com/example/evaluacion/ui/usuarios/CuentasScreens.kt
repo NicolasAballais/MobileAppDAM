@@ -47,7 +47,7 @@ fun RegistroScreen(viewModel: CuentasViewModel, onVolver: () -> Unit) {
 }
 
 @Composable
-fun GestionUsuariosScreen(viewModel: CuentasViewModel, onVolver: () -> Unit) {
+fun GestionUsuariosScreen(viewModel: CuentasViewModel, onGenerarRecuperacion: (() -> Unit)? = null, onVolver: () -> Unit) {
     val estado by viewModel.estado.collectAsStateWithLifecycle()
     var mostrarAlta by remember { mutableStateOf(false) }
     LaunchedEffect(estado.confirmacion) { if (estado.confirmacion != null) mostrarAlta = false }
@@ -64,6 +64,11 @@ fun GestionUsuariosScreen(viewModel: CuentasViewModel, onVolver: () -> Unit) {
                 viewModel.reiniciarAlta()
                 mostrarAlta = true
             }) { Text("Crear técnico") }
+            if (onGenerarRecuperacion != null) {
+                TextButton(enabled = !estado.ocupado, onClick = onGenerarRecuperacion) {
+                    Text("Generar código de recuperación")
+                }
+            }
             Text("Técnicos registrados", style = MaterialTheme.typography.titleMedium)
             estado.tecnicos?.let { tecnicos ->
                 if (tecnicos.isEmpty()) Text("No hay técnicos registrados.")
@@ -106,17 +111,22 @@ fun PerfilScreen(viewModel: CuentasViewModel, onVolver: () -> Unit) {
 }
 
 @Composable
-private fun PantallaCuentas(titulo: String, estado: EstadoCuentas, onVolver: () -> Unit, contenido: @Composable () -> Unit) {
-    BackHandler(enabled = estado.ocupado) {}
+private fun PantallaCuentas(titulo: String, estado: EstadoCuentas, onVolver: () -> Unit, contenido: @Composable () -> Unit) =
+    PantallaCuentas(titulo, estado.ocupado, estado.error, estado.confirmacion, onVolver, contenido)
+
+@Composable
+internal fun PantallaCuentas(titulo: String, ocupado: Boolean, error: String?, confirmacion: String?,
+    onVolver: () -> Unit, contenido: @Composable () -> Unit) {
+    BackHandler(enabled = ocupado) {}
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        TextButton(enabled = !estado.ocupado, onClick = onVolver) { Text("Volver") }
+        TextButton(enabled = !ocupado, onClick = onVolver) { Text("Volver") }
         Text(titulo, style = MaterialTheme.typography.headlineSmall)
-        if (estado.ocupado) LinearProgressIndicator(Modifier.fillMaxWidth())
-        estado.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        estado.confirmacion?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+        if (ocupado) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        confirmacion?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         contenido()
     }
 }
@@ -175,7 +185,7 @@ private fun FormularioPerfil(perfil: UsuarioResponse, habilitado: Boolean, guard
 }
 
 @Composable
-private fun CampoCuenta(
+internal fun CampoCuenta(
     etiqueta: String, valor: String, onCambiar: (String) -> Unit, habilitado: Boolean,
     teclado: KeyboardType = KeyboardType.Text,
     error: String? = null,

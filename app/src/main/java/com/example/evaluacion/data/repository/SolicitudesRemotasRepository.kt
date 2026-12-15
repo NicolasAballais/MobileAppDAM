@@ -53,6 +53,8 @@ class SolicitudesRemotasRepository(
 
     suspend fun detalle(id: String) = solicitar(api, lectura = true) { detalle(it, id) }
 
+    suspend fun darDeBaja(id: String) = solicitar(api) { darDeBaja(it, id) }
+
     suspend fun porCodigo(codigo: String) = solicitar(api, lectura = true) { porCodigo(it, codigo) }
 
     suspend fun adjuntarEvidencia(id: String, evidenciaId: String, foto: File) = solicitar(api) { autorizacion ->
